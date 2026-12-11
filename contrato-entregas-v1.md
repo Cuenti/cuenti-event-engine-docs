@@ -11,7 +11,7 @@ evento tal como sale de la base de datos y el receptor decide qué hacer con él
 - Cada evento se entrega **al menos una vez**. Tolerá duplicados con `Idempotency-Key`.
 - Respondé `2xx` cuando el evento quedó aceptado. Cualquier otra respuesta se reintenta o falla según la tabla de más abajo.
 - El motor envía además un ping de verificación al registrar o cambiar la URL o el token de tu sistema.
-- Tu sistema se registra solo, por API, y se administra con un token de acceso propio (sección "Registro y rotación de tokens").
+- Tu sistema se registra solo, por API, con su token de sistema de cuenti-auth más una prueba DPoP (sección "Registro y acceso al motor").
 - La URL de entrega no puede apuntar a loopback, a metadata de nube ni al propio motor (sección "Restricciones de la URL de entrega").
 
 ## Petición de evento
@@ -127,35 +127,59 @@ Límites que conviene conocer:
 - La IP pública o de NAT del motor no se detecta como "propia" (solo se comparan las direcciones de sus interfaces).
 - Las redirecciones nunca se siguen: un `3xx` cuenta como fallo permanente.
 
-## Registro y rotación de tokens
+## Registro y acceso al motor
 
-Cada sistema se registra por su cuenta y se administra con un **token de
-acceso** propio. No lo confundas con el **token de entrega**: este último es el
-que el motor envía en `Authorization` a tu receptor; el de acceso es el que
-vos enviás al motor. El sistema se deduce del token de acceso: nunca va en el
-body y no podés ver ni tocar los datos de otro sistema.
+La identidad de tu sistema la maneja **cuenti-auth**, no el motor. El motor no
+emite ni guarda tus tokens de sistema: valida cada petición contra cuenti-auth. No confundas el **token de sistema** con el
+**token de entrega**: este último es el que el motor envía en `Authorization`
+a tu receptor; el de sistema es el que vos enviás al motor. El sistema se
+deduce del token: nunca va en el body y no podés ver ni tocar los datos de
+otro sistema.
 
 En los ejemplos, `https://motor.example` es la URL base del motor (la da el
 equipo del motor), y `https://tu-sistema.example/hook` es tu receptor.
 
-### 1. Pedí una llave de registro
+### 1. Alta de tu sistema
 
-Para registrar un sistema necesitás una **llave de registro** (`rk_…`). La
-crea el administrador del motor con `POST /admin/registration-key` y te la
-pasa por un canal seguro. Dura 24 horas por defecto y, mientras viva, sirve
-para registrar varios sistemas; si la crean de nuevo, la anterior deja de
-valer. No existe forma de generarla vos mismo. El resto de las llamadas
-(`/systems/me/*`, `/eventos`) no la usan: van con tu token de acceso.
+1. La plataforma registra tu sistema en cuenti-auth como cliente de tipo *sistema* y te da su `client_id`.
+   (Guía paso a paso para equipos nuevos: [solicitar-integracion.md](solicitar-integracion.md).)
+2. El administrador del motor habilita ese `client_id` con `PUT /admin/auth-clients/<client_id>`. Sin este paso, todas tus llamadas dan `403 Sistema no habilitado en el motor`.
+3. Tu sistema llama a `POST /systems/register` con su propio token (paso 3).
 
-### 2. Registrar el sistema
+Para cortar a un sistema, el administrador deshabilita su `client_id`: sus llamadas dan `403` de inmediato.
+
+### 2. Cómo se autentica cada llamada
+
+Cada llamada a `/systems` y `/eventos` lleva **un token de sistema interno de cuenti-auth y una prueba DPoP**. Hay dos formas válidas (usá solo una):
+
+- `X-Autorizacion-Sistema-Interno: <token>` y `DPoP: <prueba>`, o
+- `Authorization: DPoP <token>` y `DPoP: <prueba>`.
+
+Cómo obtener el token (aserción de cliente ES256 a `POST /token` de cuenti-auth) y cómo firmar la prueba DPoP está en la documentación pública de cuenti-auth: <https://cuenti.github.io/cuenti-auth-docs/>. La prueba DPoP es de un solo uso: generá una nueva **en cada petición**.
+
+El motor solo acepta tokens de tipo *sistema*. Los tokens de usuario, integración, caja, etc. dan `401`.
+
+| Código | Cuándo |
+|---|---|
+| `401` | Token inválido. El body trae `{ "message": "Token inválido", "motivo": "..." }`. `motivo`: `sin_credencial` (falta el token, o usaste `Authorization: Bearer` o `X-Cuenti-Integracion`), `dpop` (falta el header `DPoP`), `tipo` (el token no es de un sistema), u otro motivo que informa cuenti-auth. |
+| `401` | `{ "message": "Credencial ambigua", "motivo": "ambigua" }`: mandaste las dos formas a la vez. |
+| `403` | `Sistema no habilitado en el motor`: el administrador no habilitó tu `client_id`, o lo deshabilitó. |
+| `403` | `Sistema sin registro de entrega` (en `/systems/me*` y `/eventos`): todavía no llamaste a `POST /systems/register`. |
+| `403` | `Sistema revocado`. |
+| `403` | `{ "message": "Acceso denegado", "motivo": "csrf" \| "origen_no_permitido" }`: cuenti-auth rechazó la petición por su origen. |
+| `403` | `La empresa no corresponde al token` (en `/eventos`; ver el paso 5). |
+| `429` | cuenti-auth te frenó. Trae el header `Retry-After` (segundos): esperá ese tiempo. |
+| `503` | `Autenticación no disponible`: cuenti-auth no respondió o el motor no pudo validar. Reintentá con una prueba DPoP nueva. |
+
+### 3. Registrar el sistema
 
 ```bash
 curl --request POST 'https://motor.example/systems/register' \
+  --header 'X-Autorizacion-Sistema-Interno: <token de sistema>' \
+  --header 'DPoP: <prueba DPoP de esta petición>' \
   --header 'Content-Type: application/json' \
   --data '{
-    "registration_key": "rk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "name": "mi-sistema",
-    "password": "una-contraseña-larga-y-única",
     "delivery": {
       "url": "https://tu-sistema.example/hook",
       "token": "token-que-el-motor-enviara-a-tu-receptor"
@@ -163,80 +187,70 @@ curl --request POST 'https://motor.example/systems/register' \
   }'
 ```
 
-- `registration_key`: la llave que te dio el administrador; obligatoria.
 - `name`: entre 3 y 50 caracteres, solo `a-z`, `0-9`, `_` y `-`. No se puede cambiar después.
-- `password`: de 12 a 128 caracteres. Guardala: sirve para recuperar el acceso si perdés el token.
 - `delivery.url`: `http` o `https`, hasta 2048 caracteres; ver "Restricciones de la URL de entrega". `delivery.token`: de 1 a 4096 caracteres, sin la palabra `Bearer` (el motor la antepone); usá ASCII imprimible, porque viaja en un header.
+- `is_cache` (opcional, booleano): solo si lo mandás en `true` tu sistema recibe el flujo de `cola_eventos_erp2`: **todos** los eventos que lleguen a esa tabla, sin suscripciones ni validación de empresa, y no recibe los del flujo normal. Si no lo mandás o es `false`, nada cambia. Solo se define al registrar y no se puede cambiar después. Cualquier otro tipo (por ejemplo la cadena `"true"`) da `400`. El formato de la entrega es el mismo; la llave de idempotencia usa `erp2` en lugar de `erp`. Pedilo solo si el administrador te lo indicó.
 - El body es estricto: cualquier campo adicional da `400`.
-- Antes de guardar, el motor hace un ping a tu URL con ese token (ver "Petición de ping") y solo registra el sistema si respondés `2xx`. El nombre se comprueba **después** del ping: con un nombre ocupado tu receptor recibe igual el ping y luego ves `409`.
+- Un `client_id` tiene como máximo **un** registro de entrega.
+- Antes de guardar, el motor hace un ping a tu URL con ese token (ver "Petición de ping") y solo registra el sistema si respondés `2xx`.
 
 Respuesta `201`:
 
 ```json
-{ "name": "mi-sistema", "access_token": "cev_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
+{ "name": "mi-sistema" }
 ```
-
-**El token de acceso se muestra una sola vez**: el motor solo guarda su hash.
-Guardalo en tu gestor de secretos. Con la contraseña podés pedir otro (ver
-"Recuperar el acceso").
 
 | Código | Cuándo | Qué hacer |
 |---|---|---|
-| `400` | `{"message":"Body inválido"}`: JSON mal formado, falta `Content-Type: application/json`, nombre o contraseña fuera de formato, URL inválida, falta algún campo (incluida `registration_key`) o sobra uno | Corregí el body |
-| `401` | `Llave de registro inválida o vencida` | Pedí una llave nueva al administrador |
-| `413` | `Body demasiado grande` (más de 100 KB) | Reducí el body |
+| `400` | `{"message":"Body inválido"}`: JSON mal formado, falta `Content-Type: application/json`, nombre fuera de formato, URL inválida, falta algún campo o sobra uno | Corregí el body |
+| `401` / `403` / `429` / `503` | Ver la tabla del paso 2 | |
 | `409` | `El nombre ya está en uso` (esto revela que el nombre existe; es intencional) | Elegí otro nombre |
+| `409` | `Este sistema ya tiene registro de entrega` | Tu `client_id` ya tiene un sistema; usá `PATCH /systems/me/delivery` |
+| `413` | `Body demasiado grande` (más de 100 KB) | Reducí el body |
 | `422` | `No se pudo verificar el sistema de entrega`, con `motivo`: `La URL de entrega no está permitida`, o el ping falló (`http://tu-sistema.example responded 500`, `Request to http://tu-sistema.example failed (TypeError)` si no hubo conexión, `… (AbortError)` si hubo timeout) | Revisá la URL y que tu receptor responda `2xx` al ping |
-| `429` | `Demasiados intentos` | Esperá: el límite es por IP y por hora (`AUTH_RATE_LIMIT_PER_HOUR`, 30 por defecto; cuenta todas las llamadas a `register` y `recover`) |
-| `503` | `No se pudo resolver el host de entrega, reintente más tarde` (DNS) o `No se pudo procesar la solicitud` (también si falla Mongo al verificar la llave) | Reintentá más tarde. Si el segundo mensaje llegó al registrar, el sistema pudo haber quedado creado: usá `recover` |
+| `503` | `No se pudo resolver el host de entrega, reintente más tarde` (DNS) o `No se pudo procesar la solicitud` | Reintentá más tarde |
 
-### 3. Usar el token de acceso
-
-Todas las demás llamadas llevan `Authorization: Bearer cev_…`:
+### 4. Ver tu sistema
 
 ```bash
 curl 'https://motor.example/systems/me' \
-  --header 'Authorization: Bearer cev_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+  --header 'X-Autorizacion-Sistema-Interno: <token de sistema>' \
+  --header 'DPoP: <prueba DPoP de esta petición>'
 ```
 
-`GET /systems/me` devuelve tu nombre, estado, el **origen** de tu URL de
-entrega (nunca el token) y tus tokens de acceso activos (solo prefijo y
-vencimiento; `expiresAt` es `null` si no vence):
+`GET /systems/me` devuelve tu nombre, estado, tu `client_id` y el **origen** de tu URL de entrega (nunca el token):
 
 ```json
 {
   "name": "mi-sistema",
   "status": "active",
-  "delivery": { "origin": "https://tu-sistema.example" },
-  "tokens": [
-    { "prefix": "cev_ab12cd34", "createdAt": "2026-10-26T15:00:00.000Z", "expiresAt": null }
-  ]
+  "client_id": "<client_id>",
+  "delivery": { "origin": "https://tu-sistema.example" }
 }
 ```
 
-Errores de autenticación, comunes a todas las rutas con Bearer: `401`
-`{"message":"Token inválido"}` (ausente, mal formado, desconocido o vencido),
-`403` `Sistema revocado` y `503` `Autenticación no disponible`.
+### 5. Activar y desactivar eventos
 
-### 4. Activar y desactivar eventos
+`POST /eventos`, `PATCH /eventos/estado` y `GET /eventos` usan las mismas credenciales (token de sistema y DPoP). **El body no lleva `system`** (un body con `system` o cualquier campo desconocido da `400`): las suscripciones son siempre las de tu sistema.
 
-`POST /eventos`, `PATCH /eventos/estado` y `GET /eventos` usan el mismo
-Bearer. **El body no lleva `system`** (un body con `system` o cualquier campo
-desconocido da `400`): las suscripciones son siempre las de tu sistema.
+**La empresa sale del token.** El `id_empresa` del body (o de `?id_empresa=` en `GET`) debe ser igual a la empresa de tu token; si no, el motor responde `403 La empresa no corresponde al token` y no aplica nada. Sin excepciones: un sistema que atiende varias empresas usa un token de cada una. `GET /eventos` sin `id_empresa` lista tus suscripciones de todas las empresas.
 
 ```bash
 curl --request POST 'https://motor.example/eventos' \
-  --header 'Authorization: Bearer cev_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' \
+  --header 'X-Autorizacion-Sistema-Interno: <token de sistema>' \
+  --header 'DPoP: <prueba DPoP de esta petición>' \
   --header 'Content-Type: application/json' \
   --data '{ "id_empresa": "123", "evento": "payment_create", "es_activo": true }'
 
 curl --request PATCH 'https://motor.example/eventos/estado' \
-  --header 'Authorization: Bearer cev_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' \
+  --header 'X-Autorizacion-Sistema-Interno: <token de sistema>' \
+  --header 'DPoP: <prueba DPoP de esta petición>' \
   --header 'Content-Type: application/json' \
   --data '{ "id_empresa": "123", "evento": "payment_create", "es_activo": false }'
 
 curl 'https://motor.example/eventos?id_empresa=123' \
-  --header 'Authorization: Bearer cev_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+  --header 'X-Autorizacion-Sistema-Interno: <token de sistema>' \
+  --header 'DPoP: <prueba DPoP de esta petición>'
 ```
 
 `GET /eventos` lista tus suscripciones (activas o no) como
@@ -244,43 +258,12 @@ curl 'https://motor.example/eventos?id_empresa=123' \
 `id_empresa` es opcional y, si lo mandás, debe ser un entero positivo (`400` si no).
 Los detalles de activación (cuerpos, errores y límites) están en la sección 7 de la [guía del desarrollador](guia-desarrollador.md#7-suscripciones-a-eventos).
 
-### 5. Rotar el token de acceso
-
-```bash
-curl --request POST 'https://motor.example/systems/me/tokens' \
-  --header 'Authorization: Bearer cev_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
-```
-
-Responde `201 { "access_token": "cev_…" }` (se muestra una sola vez). El token
-con el que llamaste **sigue valiendo durante la gracia**
-(`ACCESS_TOKEN_GRACE_MS`, 24 horas por defecto) y después vence. En ese lapso
-valen ambos, así que podés actualizar tu configuración sin corte. Como máximo
-hay **dos tokens activos**: si ya hay dos, responde `409`
-`Ya hay dos tokens de acceso activos`; esperá a que venza el anterior o usá
-"Recuperar el acceso". Si el token con el que llamás fue invalidado mientras
-tanto (por una rotación o un `recover` concurrente), responde `401`.
-
-### 6. Recuperar el acceso
-
-Si perdiste el token, o sospechás que se filtró:
-
-```bash
-curl --request POST 'https://motor.example/systems/token/recover' \
-  --header 'Content-Type: application/json' \
-  --data '{ "name": "mi-sistema", "password": "una-contraseña-larga-y-única" }'
-```
-
-Responde `200 { "access_token": "cev_…" }` y **revoca de inmediato todos los
-tokens anteriores**. Cualquier fallo (nombre inexistente, contraseña errónea,
-sistema sin contraseña o revocado) da el mismo `401`
-`{"message":"Credenciales inválidas"}`; un sistema revocado no puede recuperar
-acceso. Comparte con `register` el límite por IP (`429`).
-
-### 7. Cambiar la URL o el token de entrega
+### 6. Cambiar la URL o el token de entrega
 
 ```bash
 curl --request PATCH 'https://motor.example/systems/me/delivery' \
-  --header 'Authorization: Bearer cev_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' \
+  --header 'X-Autorizacion-Sistema-Interno: <token de sistema>' \
+  --header 'DPoP: <prueba DPoP de esta petición>' \
   --header 'Content-Type: application/json' \
   --data '{ "token": "nuevo-token-de-entrega" }'
 ```
@@ -292,8 +275,7 @@ sin `2xx`, igual que en el registro), `503` (DNS u otro fallo). Los eventos en
 vuelo usan el valor nuevo en su siguiente intento. Para no cortar entregas,
 seguí los pasos de "Rotación de token sin corte".
 
-Límites: el rate limit de `/systems/register` y `/systems/token/recover`
-es independiente del de `/admin`; las rutas con Bearer no tienen ese límite.
+Rotar tu token de sistema no es asunto del motor: pedí uno nuevo a cuenti-auth cuando lo necesites.
 
 ## Rotación de token sin corte
 
@@ -302,7 +284,7 @@ aplica de inmediato, también a los reintentos de eventos en vuelo. Para rotar
 sin perder eventos:
 
 1. Hacé que tu receptor acepte **el token viejo y el nuevo** a la vez.
-2. Actualizá el token de entrega de tu sistema en el motor con `PATCH /systems/me/delivery` (ver "Registro y rotación de tokens"); el motor hace ping con el token nuevo antes de guardarlo.
+2. Actualizá el token de entrega de tu sistema en el motor con `PATCH /systems/me/delivery` (ver "Registro y acceso al motor"); el motor hace ping con el token nuevo antes de guardarlo.
 3. Cuando ya no lleguen peticiones con el token viejo, retiralo de tu receptor.
 
 Los `401`/`403` son reintentables justamente para absorber el desfase entre

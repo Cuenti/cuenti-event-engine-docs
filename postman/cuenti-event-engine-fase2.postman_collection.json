@@ -1,27 +1,27 @@
 {
   "info": {
     "name": "Cuenti Event Engine · QA y administración (equipo del motor)",
-    "description": "SOLO para el equipo del motor, contra un motor local o de pruebas. Necesita la clave de administrador (adminKey) y prueba la llave de registro y los controles de acceso. Los desarrolladores de sistemas receptores NO usan esta colección: usan «Cuenti Event Engine · integración de sistemas» (cuenti-event-engine-integracion.postman_collection.json) con el environment «Event Engine · prod».\n\nImporta también event-engine-local y rellena adminKey, deliveryUrl y deliveryToken. La carpeta 0 crea la llave de registro y la guarda en registrationKey (dura REGISTRATION_KEY_TTL_MS, 24 h por defecto; crear otra anula la anterior). Orden: 0 → 1 → 2 → 3 → (4 opcional) → 5. Cada ejecución de la carpeta 1 hace 13 llamadas a register/recover (límite de 30 por hora y por IP).",
+    "description": "SOLO para el equipo del motor, contra un motor local o de pruebas. Necesita la clave de administrador (adminKey) y prueba la habilitación de clientes de cuenti-auth (/admin/auth-clients) y los controles de acceso. Los desarrolladores de sistemas receptores NO usan esta colección: usan «Cuenti Event Engine · integración de sistemas» (cuenti-event-engine-integracion.postman_collection.json) con el environment «Event Engine · prod».\n\nImporta también event-engine-local y rellena adminKey, clientId (el client_id de cuenti-auth del sistema de prueba), deliveryUrl, deliveryToken, system_token y dpop_proof. La prueba DPoP es de un solo uso y Postman no puede firmarla: antes de cada petición que lleve `DPoP: {{dpop_proof}}` pegá una prueba nueva (o agregá un pre-request script propio que la genere con tu clave). Cómo obtener el token: https://cuenti.github.io/cuenti-auth-docs/ . Orden: 0 → 1 → 2 → 3 → (4 opcional) → 5 → 6. El motor solo registra un sistema por client_id: la carpeta 1 funciona una vez por client_id.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "0 · Admin: llave de registro (clave de administrador)",
-      "description": "Requiere la variable adminKey (clave de pass-manager, slug SLUG_ADMIN_API_KEY). /admin solo tiene POST /admin/registration-key y no lee body. Cada intento fallido de clave cuenta para AUTH_RATE_LIMIT_PER_HOUR (429 al pasarse). La llave en claro solo aparece en la respuesta del 201: se guarda en registrationKey.",
+      "name": "0 · Admin: clientes de cuenti-auth (clave de administrador)",
+      "description": "Requiere la variable adminKey (clave de pass-manager, slug SLUG_ADMIN_API_KEY). Cada intento fallido de clave cuenta para AUTH_RATE_LIMIT_PER_HOUR (429 al pasarse). PUT habilita el client_id (variable clientId) en la lista de clientes del motor.",
       "item": [
         {
           "name": "Sin clave → 401",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/admin/registration-key",
+              "raw": "{{baseUrl}}/admin/auth-clients",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "admin",
-                "registration-key"
+                "auth-clients"
               ]
             },
             "auth": {
@@ -43,16 +43,16 @@
         {
           "name": "Clave errónea → 401",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/admin/registration-key",
+              "raw": "{{baseUrl}}/admin/auth-clients",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "admin",
-                "registration-key"
+                "auth-clients"
               ]
             },
             "auth": {
@@ -79,21 +79,36 @@
           ]
         },
         {
-          "name": "Crear llave de registro → 201",
+          "name": "Habilitar client_id → 200",
           "request": {
-            "method": "POST",
-            "header": [],
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
-              "raw": "{{baseUrl}}/admin/registration-key",
+              "raw": "{{baseUrl}}/admin/auth-clients/{{clientId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "admin",
-                "registration-key"
+                "auth-clients",
+                "{{clientId}}"
               ]
             },
-            "description": "Anula la llave anterior. Guarda registrationKey para la carpeta 1.",
+            "description": "Crea o rehabilita el client_id. Body estricto: solo `empresas` (\"todas\" o \"lista\").",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"empresas\": \"lista\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -111,31 +126,122 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "const j = pm.response.json();",
-                  "pm.test('devuelve registration_key (rk_) y expires_at', () => { pm.expect(j.registration_key).to.match(/^rk_/); pm.expect(new Date(j.expires_at).getTime()).to.be.above(Date.now()); });",
-                  "pm.collectionVariables.set('registrationKey', j.registration_key);"
+                  "pm.test('habilitado', () => { pm.expect(j.client_id).to.eql(pm.collectionVariables.get('clientId') || pm.environment.get('clientId')); pm.expect(j.enabled).to.eql(true); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "GET no existe → 404",
+          "name": "Listar clientes → 200",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/admin/registration-key",
+              "raw": "{{baseUrl}}/admin/auth-clients",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "admin",
-                "registration-key"
+                "auth-clients"
               ]
             },
-            "description": "Solo existe POST /admin/registration-key.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminKey}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('trae clients', () => pm.expect(pm.response.json().clients).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Body inválido → 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth-clients/{{clientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth-clients",
+                "{{clientId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"empresas\": \"otra\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminKey}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deshabilitar client_id desconocido → 404",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth-clients/pm-no-existe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth-clients",
+                "pm-no-existe"
+              ]
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -174,7 +280,7 @@
                 "ips"
               ]
             },
-            "description": "El filtro de IP y /admin/ips se eliminaron en la fase 3.",
+            "description": "El filtro de IP y /admin/ips ya no existen.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -201,115 +307,11 @@
       ]
     },
     {
-      "name": "1 · Registro y recuperación (sin token; el registro exige la llave de registro)",
-      "description": "El alta verifica la URL de entrega: deliveryUrl debe responder 2xx al ping y NO apuntar a loopback/link-local/IP del motor. Usa un receptor real (p. ej. webhook.site). El nombre y la contraseña se generan solos en cada corrida. Los sistemas creados quedan en Mongo (no hay endpoint para borrarlos).",
+      "name": "1 · Registro (token de sistema + DPoP)",
+      "description": "El alta verifica la URL de entrega: deliveryUrl debe responder 2xx al ping y NO apuntar a loopback/link-local/IP del motor. Usa un receptor real (p. ej. webhook.site). El nombre se genera solo en cada corrida. Cada petición lleva system_token y una prueba DPoP nueva. Los sistemas creados quedan en Mongo (no hay endpoint para borrarlos).",
       "item": [
         {
-          "name": "Registrar sistema",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/systems/register",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "register"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"{{systemName}}\",\n  \"password\": \"{{systemPassword}}\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"{{deliveryToken}}\"\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const suffix = Date.now().toString(36);",
-                  "pm.collectionVariables.set('systemName', 'pm-' + suffix);",
-                  "pm.collectionVariables.set('systemPassword', 'Pm-' + suffix + '-' + Math.random().toString(36).slice(2, 12));"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 201', () => pm.response.to.have.status(201));",
-                  "const j = pm.response.json();",
-                  "pm.test('devuelve name y access_token (cev_)', () => { pm.expect(j.name).to.eql(pm.collectionVariables.get('systemName')); pm.expect(j.access_token).to.match(/^cev_/); });",
-                  "pm.collectionVariables.set('accessToken', j.access_token);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Registrar mismo nombre → 409",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/systems/register",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "register"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"{{systemName}}\",\n  \"password\": \"{{systemPassword}}\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"{{deliveryToken}}\"\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 409', () => pm.response.to.have.status(409));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Sin llave de registro → 400",
+          "name": "Sin token → 401",
           "request": {
             "method": "POST",
             "header": [
@@ -330,52 +332,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"pm-sin-llave\",\n  \"password\": \"una-clave-larga-123\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Llave de registro errónea → 401",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/systems/register",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "register"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"rk_incorrecta\",\n  \"name\": \"pm-llave-mala\",\n  \"password\": \"una-clave-larga-123\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  }\n}",
+              "raw": "{\n  \"name\": \"pm-sin-token\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -393,17 +350,29 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 401', () => pm.response.to.have.status(401));",
-                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('Llave de registro inválida o vencida'));"
+                  "pm.test('motivo', () => pm.expect(pm.response.json().motivo).to.eql('sin_credencial'));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Contraseña corta → 400",
+          "name": "Registrar sistema",
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -424,7 +393,75 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"pm-corta\",\n  \"password\": \"corta\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  }\n}",
+              "raw": "{\n  \"name\": \"{{systemName}}\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"{{deliveryToken}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('systemName', 'pm-' + Date.now().toString(36));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test('devuelve name', () => pm.expect(j.name).to.eql(pm.collectionVariables.get('systemName')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registrar de nuevo → 409 (el client_id ya tiene sistema)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/systems/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "systems",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{systemName}}\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"{{deliveryToken}}\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -438,7 +475,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('Este sistema ya tiene registro de entrega'));"
                 ]
               }
             }
@@ -449,6 +487,18 @@
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -469,7 +519,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"Nombre Con Espacios\",\n  \"password\": \"una-clave-larga-123\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  }\n}",
+              "raw": "{\n  \"name\": \"Nombre Con Espacios\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -495,6 +545,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -514,7 +576,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"pm-extra\",\n  \"password\": \"una-clave-larga-123\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  },\n  \"admin\": true\n}",
+              "raw": "{\n  \"name\": \"pm-extra\",\n  \"delivery\": {\n    \"url\": \"{{deliveryUrl}}\",\n    \"token\": \"x\"\n  },\n  \"admin\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -540,6 +602,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -559,7 +633,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"pm-ssrf\",\n  \"password\": \"una-clave-larga-123\",\n  \"delivery\": {\n    \"url\": \"http://127.0.0.1:9/hook\",\n    \"token\": \"x\"\n  }\n}",
+              "raw": "{\n  \"name\": \"pm-ssrf\",\n  \"delivery\": {\n    \"url\": \"http://127.0.0.1:9/hook\",\n    \"token\": \"x\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -586,6 +660,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -605,7 +691,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"pm-meta\",\n  \"password\": \"una-clave-larga-123\",\n  \"delivery\": {\n    \"url\": \"http://169.254.169.254/latest\",\n    \"token\": \"x\"\n  }\n}",
+              "raw": "{\n  \"name\": \"pm-meta\",\n  \"delivery\": {\n    \"url\": \"http://169.254.169.254/latest\",\n    \"token\": \"x\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -631,6 +717,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -650,7 +748,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"registration_key\": \"{{registrationKey}}\",\n \"name\": \"pm-map\",\n  \"password\": \"una-clave-larga-123\",\n  \"delivery\": {\n    \"url\": \"http://[::ffff:7f00:1]/hook\",\n    \"token\": \"x\"\n  }\n}",
+              "raw": "{\n  \"name\": \"pm-map\",\n  \"delivery\": {\n    \"url\": \"http://[::ffff:7f00:1]/hook\",\n    \"token\": \"x\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -669,156 +767,12 @@
               }
             }
           ]
-        },
-        {
-          "name": "Recuperar token (contraseña correcta)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/systems/token/recover",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "token",
-                "recover"
-              ]
-            },
-            "description": "Revoca TODOS los tokens anteriores y devuelve uno nuevo.",
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"{{systemName}}\",\n  \"password\": \"{{systemPassword}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "const j = pm.response.json();",
-                  "pm.test('token nuevo', () => pm.expect(j.access_token).to.match(/^cev_/));",
-                  "pm.collectionVariables.set('accessToken', j.access_token);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Recuperar con contraseña errónea → 401",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/systems/token/recover",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "token",
-                "recover"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"{{systemName}}\",\n  \"password\": \"contraseña-incorrecta-123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 401', () => pm.response.to.have.status(401));",
-                  "pm.test('mensaje genérico', () => pm.expect(pm.response.json().message).to.eql('Credenciales inválidas'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Recuperar sistema inexistente → 401 (idéntico)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/systems/token/recover",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "token",
-                "recover"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"no-existe-jamas-xyz\",\n  \"password\": \"contraseña-incorrecta-123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 401', () => pm.response.to.have.status(401));",
-                  "pm.test('mismo mensaje que contraseña errónea', () => pm.expect(pm.response.json().message).to.eql('Credenciales inválidas'));"
-                ]
-              }
-            }
-          ]
         }
       ]
     },
     {
-      "name": "2 · Mi sistema (Bearer)",
-      "description": "Usa accessToken (lo deja la carpeta 1). Orden recomendado: correr la carpeta completa.",
+      "name": "2 · Mi sistema",
+      "description": "Usa system_token y dpop_proof (una prueba nueva por petición). Orden recomendado: correr la carpeta completa.",
       "item": [
         {
           "name": "Sin token → 401",
@@ -845,14 +799,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('motivo', () => pm.expect(pm.response.json().motivo).to.eql('sin_credencial'));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Token con formato inválido → 401",
+          "name": "Authorization con esquema Bearer → 401",
           "request": {
             "method": "GET",
             "header": [],
@@ -875,7 +830,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "El motor solo acepta X-Autorizacion-Sistema-Interno o Authorization: DPoP. Se rechaza sin consultar a cuenti-auth."
           },
           "event": [
             {
@@ -883,17 +839,24 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('motivo', () => pm.expect(pm.response.json().motivo).to.eql('sin_credencial'));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Ver mi sistema",
+          "name": "Sin DPoP → 401",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/systems/me",
               "host": [
@@ -905,14 +868,101 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('motivo', () => pm.expect(pm.response.json().motivo).to.eql('dpop'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Credencial ambigua → 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "DPoP {{system_token}}",
+                "type": "text"
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/systems/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "systems",
+                "me"
               ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('motivo', () => pm.expect(pm.response.json().motivo).to.eql('ambigua'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver mi sistema",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/systems/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "systems",
+                "me"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
             }
           },
           "event": [
@@ -923,165 +973,7 @@
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "const j = pm.response.json();",
-                  "pm.test('sin secretos', () => { pm.expect(JSON.stringify(j)).to.not.include(pm.collectionVariables.get('deliveryToken')); pm.expect(j.delivery.origin).to.be.a('string'); pm.expect(j.tokens).to.be.an('array'); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Rotar token de acceso",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/systems/me/tokens",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "me",
-                "tokens"
-              ]
-            },
-            "description": "Crea un segundo token; el anterior sigue valiendo ACCESS_TOKEN_GRACE_MS (24 h por defecto).",
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 201', () => pm.response.to.have.status(201));",
-                  "const j = pm.response.json();",
-                  "pm.collectionVariables.set('accessTokenNew', j.access_token);",
-                  "pm.test('token nuevo distinto', () => pm.expect(j.access_token).to.not.eql(pm.collectionVariables.get('accessToken')));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Rotar otra vez (ya hay 2 activos) → 409",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/systems/me/tokens",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "me",
-                "tokens"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 409', () => pm.response.to.have.status(409));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "El token anterior sigue válido (gracia)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/systems/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "me"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "El token nuevo funciona",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/systems/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "systems",
-                "me"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                  "pm.test('sin secretos', () => { pm.expect(JSON.stringify(j)).to.not.include(pm.collectionVariables.get('deliveryToken')); pm.expect(j.client_id).to.be.a('string'); pm.expect(j.delivery.origin).to.be.a('string'); });"
                 ]
               }
             }
@@ -1092,6 +984,18 @@
           "request": {
             "method": "PATCH",
             "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -1110,14 +1014,7 @@
             },
             "description": "Hace ping antes de guardar. 204 si OK.",
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1147,6 +1044,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1163,14 +1072,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1200,6 +1102,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1216,14 +1130,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1253,6 +1160,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1269,14 +1188,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1303,8 +1215,8 @@
       ]
     },
     {
-      "name": "3 · Suscripciones /eventos (Bearer)",
-      "description": "El sistema sale SIEMPRE del token: un body con \"system\" o \"delivery\" responde 400. POST /eventos publica el cambio en RabbitMQ.",
+      "name": "3 · Suscripciones /eventos",
+      "description": "El sistema sale SIEMPRE del token: un body con \"system\" o \"delivery\" responde 400. idEmpresa tiene que ser la empresa del token: otra da 403. POST /eventos publica el cambio en RabbitMQ.",
       "item": [
         {
           "name": "Sin token → 401",
@@ -1356,6 +1268,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1370,14 +1294,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1409,6 +1326,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1423,14 +1352,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1461,6 +1383,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1475,14 +1409,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1512,6 +1439,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1526,14 +1465,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1563,6 +1495,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1577,14 +1521,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1614,6 +1551,18 @@
             "method": "POST",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1628,14 +1577,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1663,7 +1605,20 @@
           "name": "Listar mis suscripciones",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/eventos",
               "host": [
@@ -1674,14 +1629,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           },
           "event": [
@@ -1702,7 +1650,20 @@
           "name": "Listar por empresa",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/eventos",
               "host": [
@@ -1719,14 +1680,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           },
           "event": [
@@ -1745,7 +1699,20 @@
           "name": "Listar con id_empresa inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/eventos",
               "host": [
@@ -1762,14 +1729,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           },
           "event": [
@@ -1790,6 +1750,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1805,14 +1777,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1843,6 +1808,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1858,14 +1835,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1895,6 +1865,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1910,14 +1892,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1947,6 +1922,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1962,14 +1949,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenNew}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -1992,18 +1972,89 @@
               }
             }
           ]
+        },
+        {
+          "name": "id_empresa distinto del token → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "eventos"
+              ]
+            },
+            "description": "idEmpresaOtra debe ser una empresa distinta de la del token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_empresa\": \"{{idEmpresaOtra}}\",\n  \"evento\": \"{{evento}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('La empresa no corresponde al token'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
       "name": "4 · Aislamiento entre sistemas (opcional, requiere un segundo sistema)",
-      "description": "Registra un segundo sistema (carpeta 1 otra vez con otro nombre) y pon su token en accessTokenOther. Un token jamás ve ni modifica suscripciones de otro sistema.",
+      "description": "Registra un segundo sistema (otro client_id, habilitado en la carpeta 0) y pon su token en system_token_other; pegá una prueba en dpop_proof_other. Un sistema jamás ve ni modifica suscripciones de otro sistema.",
       "item": [
         {
           "name": "El otro sistema no ve mis suscripciones",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token_other}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof_other}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/eventos",
               "host": [
@@ -2020,14 +2071,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenOther}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           },
           "event": [
@@ -2049,6 +2093,18 @@
             "method": "PATCH",
             "header": [
               {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token_other}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof_other}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -2064,14 +2120,7 @@
               ]
             },
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessTokenOther}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",
@@ -2098,8 +2147,8 @@
       ]
     },
     {
-      "name": "5 · Controles de acceso (sin filtro de IP)",
-      "description": "El motor ya no filtra por IP: las rutas responden según su propia autenticación. Estas peticiones comprueban que ninguna devuelve 403 \"IP no autorizada\" y que las cabeceras falsificadas no cambian el resultado.",
+      "name": "5 · Controles de acceso",
+      "description": "El motor no filtra por IP: las rutas responden según su autenticación. Estas peticiones comprueban que la ruta inexistente da 404 y que las cabeceras falsificadas no cambian el resultado.",
       "item": [
         {
           "name": "Ruta inexistente → 404 (no 403)",
@@ -2132,7 +2181,7 @@
           ]
         },
         {
-          "name": "Cabeceras X-Real-IP / X-Forwarded-For falsificadas → 401 (sin token)",
+          "name": "Cabeceras X-Real-IP / X-Forwarded-For falsificadas → 401 (sin credencial)",
           "request": {
             "method": "GET",
             "header": [
@@ -2154,7 +2203,7 @@
                 "eventos"
               ]
             },
-            "description": "Las cabeceras solo afectan al rate limit (la IP se resuelve con EVENT_CONFIG_TRUST_PROXY_HOPS); no abren ni cierran el acceso.",
+            "description": "La IP se resuelve con el socket y, solo detrás de un proxy de TRUSTED_PROXY_IPS, con X-Forwarded-For. Sin credencial la respuesta es 401 sin_credencial, con o sin esas cabeceras.",
             "auth": {
               "type": "noauth"
             }
@@ -2166,7 +2215,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 401', () => pm.response.to.have.status(401));",
-                  "pm.test('no es 403 por IP', () => pm.expect(pm.response.json().message).to.not.eql('IP no autorizada'));"
+                  "pm.test('motivo', () => pm.expect(pm.response.json().motivo).to.eql('sin_credencial'));"
                 ]
               }
             }
@@ -2212,6 +2261,149 @@
           ]
         }
       ]
+    },
+    {
+      "name": "6 · Cortar y restablecer el acceso",
+      "description": "Deshabilitar un client_id corta sus llamadas de inmediato (403). Después se vuelve a habilitar.",
+      "item": [
+        {
+          "name": "Deshabilitar client_id → 204",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth-clients/{{clientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth-clients",
+                "{{clientId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminKey}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mi sistema con el client_id deshabilitado → 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Autorizacion-Sistema-Interno",
+                "value": "{{system_token}}",
+                "type": "text",
+                "description": "Token de sistema interno emitido por cuenti-auth (variable system_token)."
+              },
+              {
+                "key": "DPoP",
+                "value": "{{dpop_proof}}",
+                "type": "text",
+                "description": "Prueba DPoP de ESTA petición. La tiene que generar quien llama, una por petición (es de un solo uso); Postman no puede firmarla. Generala con tu clave y pegala en la variable dpop_proof antes de enviar. Ver https://cuenti.github.io/cuenti-auth-docs/"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/systems/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "systems",
+                "me"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('Sistema no habilitado en el motor'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Volver a habilitar → 200",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth-clients/{{clientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth-clients",
+                "{{clientId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"empresas\": \"lista\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminKey}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
@@ -2232,7 +2424,7 @@
     },
     {
       "key": "badToken",
-      "value": "cev_incorrecto",
+      "value": "token-incorrecto",
       "type": "string"
     },
     {
@@ -2261,27 +2453,32 @@
       "type": "string"
     },
     {
-      "key": "systemPassword",
+      "key": "system_token",
       "value": "",
       "type": "string"
     },
     {
-      "key": "accessToken",
+      "key": "dpop_proof",
       "value": "",
       "type": "string"
     },
     {
-      "key": "accessTokenNew",
+      "key": "system_token_other",
       "value": "",
       "type": "string"
     },
     {
-      "key": "accessTokenOther",
+      "key": "dpop_proof_other",
       "value": "",
       "type": "string"
     },
     {
-      "key": "registrationKey",
+      "key": "clientId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idEmpresaOtra",
       "value": "",
       "type": "string"
     }
