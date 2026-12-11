@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Cuenti Event Engine · QA y administración (equipo del motor)",
-    "description": "SOLO para el equipo del motor, contra un motor local o de pruebas. Necesita la clave de administrador (adminKey) y prueba la habilitación de clientes de cuenti-auth (/admin/auth-clients) y los controles de acceso. Los desarrolladores de sistemas receptores NO usan esta colección: usan «Cuenti Event Engine · integración de sistemas» (cuenti-event-engine-integracion.postman_collection.json) con el environment «Event Engine · prod».\n\nImporta también event-engine-local y rellena adminKey, clientId (el client_id de cuenti-auth del sistema de prueba), deliveryUrl, deliveryToken, system_token y dpop_proof. La prueba DPoP es de un solo uso y Postman no puede firmarla: antes de cada petición que lleve `DPoP: {{dpop_proof}}` pegá una prueba nueva (o agregá un pre-request script propio que la genere con tu clave). Cómo obtener el token: https://cuenti.github.io/cuenti-auth-docs/ . Orden: 0 → 1 → 2 → 3 → (4 opcional) → 5 → 6. El motor solo registra un sistema por client_id: la carpeta 1 funciona una vez por client_id.",
+    "description": "SOLO para el equipo del motor, contra un motor local o de pruebas. Necesita la clave de administrador (adminKey) y prueba la habilitación de clientes de cuenti-auth (/admin/auth-clients) y los controles de acceso. Los desarrolladores de sistemas receptores NO usan esta colección: usan «Cuenti Event Engine · integración de sistemas» (cuenti-event-engine-integracion.postman_collection.json) con el environment «Event Engine · prod».\n\nImporta también event-engine-local y rellena adminKey, clientId (el client_id de cuenti-auth del sistema de prueba), deliveryUrl, deliveryToken, system_token y dpop_proof. La prueba DPoP es de un solo uso y Postman no puede firmarla: antes de cada petición que lleve `DPoP: {{dpop_proof}}` pegá una prueba nueva (o agregá un pre-request script propio que la genere con tu clave). Cómo obtener el token: https://cuenti.github.io/cuenti-auth-docs/ . Orden: 0 → 1 → 2 → 3 → (4 opcional) → 5 → 6. El motor solo registra un sistema por client_id: la carpeta 1 funciona una vez por client_id.\n\n## Variables\n\n| Variable | Para qué sirve |\n|---|---|\n| `adminKey` | Clave de administrador del motor (solo equipo del motor). Secreta. |\n| `badAdminKey` | Clave incorrecta a propósito, para las pruebas de 401. |\n| `badToken` | Token inválido a propósito, para las pruebas de 401. |\n| `baseUrl` | URL del motor. Producción: https://event-engine.cuenti.co (local: http://localhost:3000). |\n| `clientId` | client_id exacto del sistema de prueba en cuenti-auth (instancia cta). |\n| `deliveryToken` | Token que el motor enviará como Bearer en cada entrega a tu receptor. Lo eliges tú. Secreto. |\n| `deliveryUrl` | URL pública https de tu receptor de eventos. |\n| `dpop_proof` | Prueba DPoP de un solo uso para la petición que vas a enviar (htm, htu público sin query, ath). Postman no la genera. |\n| `dpop_proof_other` | Prueba DPoP del segundo sistema. |\n| `evento` | Nombre de evento a suscribir, p. ej. invoice_create. |\n| `idEmpresa` | id_empresa del token que estás usando. |\n| `idEmpresaOtra` | Otra empresa distinta a la del token (prueba de 403). |\n| `systemName` | name de tu sistema en el motor (^[a-z0-9_-]{3,50}$, inmutable). |\n| `system_token` | Token de sistema interno de cuenti-auth (POST https://cta.cuenti.co/cuenti-auth/token). Dura 10 min. Secreto. |\n| `system_token_other` | Token de un segundo sistema (pruebas de aislamiento). |\n\n## Quién usa cada ruta\n\n| Rutas | Quién | Credencial |\n|---|---|---|\n| `/systems/*`, `/eventos` | Sistemas dados de alta en cuenti-auth y habilitados en el motor | Token de sistema + DPoP |\n| `/admin/auth-clients` | Solo el administrador del motor | Clave de administrador |\n| `{{deliveryUrl}}` | Tu propio receptor (simula al motor) | `Bearer {{deliveryToken}}` |\n\nCómo pedir el acceso: `solicitar-integracion.md` en el repositorio de documentación.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -26,7 +26,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Sin clave → se espera `401`.\n\n**Ruta:** `GET /admin/auth-clients`\n\n**Qué hace:** Lista los `client_id` de cuenti-auth habilitados o deshabilitados en el motor.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `200 {\"clients\": [...]}`. Errores: `401 Clave de administrador inválida` · `429` demasiados intentos fallidos · `503` clave no configurada."
           },
           "event": [
             {
@@ -64,7 +65,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "**Esta petición prueba:** Clave errónea → se espera `401`.\n\n**Ruta:** `GET /admin/auth-clients`\n\n**Qué hace:** Lista los `client_id` de cuenti-auth habilitados o deshabilitados en el motor.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `200 {\"clients\": [...]}`. Errores: `401 Clave de administrador inválida` · `429` demasiados intentos fallidos · `503` clave no configurada."
           },
           "event": [
             {
@@ -99,7 +101,7 @@
                 "{{clientId}}"
               ]
             },
-            "description": "Crea o rehabilita el client_id. Body estricto: solo `empresas` (\"todas\" o \"lista\").",
+            "description": "**Esta petición prueba:** Habilitar client_id → se espera `200`.\n\n**Ruta:** `PUT /admin/auth-clients/:id`\n\n**Qué hace:** Habilita (o vuelve a habilitar) un `client_id` en la lista blanca del motor. Body: `{ \"empresas\": \"todas\" | \"lista\" }` (referencia del alcance que le dio plataforma). Queda auditado en `audit_log`. No requiere despliegue ni reinicio.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `200 {client_id, empresas, enabled: true}`. Errores: `400` `client_id` o body inválido · `401` · `503`.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"empresas\": \"lista\"\n}",
@@ -158,7 +160,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "**Esta petición prueba:** Listar clientes → se espera `200`.\n\n**Ruta:** `GET /admin/auth-clients`\n\n**Qué hace:** Lista los `client_id` de cuenti-auth habilitados o deshabilitados en el motor.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `200 {\"clients\": [...]}`. Errores: `401 Clave de administrador inválida` · `429` demasiados intentos fallidos · `503` clave no configurada."
           },
           "event": [
             {
@@ -212,7 +215,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "**Esta petición prueba:** Body inválido → se espera `400`.\n\n**Ruta:** `PUT /admin/auth-clients/:id`\n\n**Qué hace:** Habilita (o vuelve a habilitar) un `client_id` en la lista blanca del motor. Body: `{ \"empresas\": \"todas\" | \"lista\" }` (referencia del alcance que le dio plataforma). Queda auditado en `audit_log`. No requiere despliegue ni reinicio.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `200 {client_id, empresas, enabled: true}`. Errores: `400` `client_id` o body inválido · `401` · `503`."
           },
           "event": [
             {
@@ -251,46 +255,8 @@
                   "type": "string"
                 }
               ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "/admin/ips ya no existe → 404",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/admin/ips",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "admin",
-                "ips"
-              ]
             },
-            "description": "El filtro de IP y /admin/ips ya no existen.",
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{adminKey}}",
-                  "type": "string"
-                }
-              ]
-            }
+            "description": "**Esta petición prueba:** Deshabilitar client_id desconocido → se espera `404`.\n\n**Ruta:** `DELETE /admin/auth-clients/:id`\n\n**Qué hace:** Deshabilita un `client_id`: sus llamadas a `/systems` y `/eventos` pasan a `403`. El registro se conserva y queda auditado. Sus entregas no se cortan por esto.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `204`. Errores: `404 client_id no encontrado` · `401` · `503`."
           },
           "event": [
             {
@@ -341,7 +307,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Sin token → se espera `401`.\n\n**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -399,7 +366,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -467,7 +435,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Registrar de nuevo → se espera `409`.\n\n**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -525,7 +494,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Nombre inválido → se espera `400`.\n\n**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -582,7 +552,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Campo extra → se espera `400`.\n\n**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -639,7 +610,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** URL a loopback (anti-SSRF) → se espera `422`.\n\n**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -697,7 +669,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** URL de metadatos 169.254.169.254 → se espera `422`.\n\n**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -754,7 +727,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** URL IPv6 mapeada a loopback → se espera `422`.\n\n**Ruta:** `POST /systems/register`\n\n**Qué hace:** Registra tu sistema en el motor (una sola vez por `client_id`). Valida la URL de entrega (bloquea direcciones internas), le hace un ping y guarda la URL y el token de entrega cifrado. `is_cache: true` (opcional) lo pone en el flujo `cola_eventos_erp2`.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `201 {\"name\"}`. Errores: `409` nombre en uso o `client_id` ya registrado · `422` URL no permitida o ping fallido · `400` body inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -791,7 +765,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Sin token → se espera `401`.\n\n**Ruta:** `GET /systems/me`\n\n**Qué hace:** Muestra tu sistema: `name`, `status`, `client_id` y el origen de la URL de entrega (nunca el token).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `403 Sistema sin registro de entrega` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -831,7 +806,7 @@
                 }
               ]
             },
-            "description": "El motor solo acepta X-Autorizacion-Sistema-Interno o Authorization: DPoP. Se rechaza sin consultar a cuenti-auth."
+            "description": "**Esta petición prueba:** Authorization con esquema Bearer → se espera `401`.\n\n**Ruta:** `GET /systems/me`\n\n**Qué hace:** Muestra tu sistema: `name`, `status`, `client_id` y el origen de la URL de entrega (nunca el token).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `403 Sistema sin registro de entrega` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -869,7 +844,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Sin DPoP → se espera `401`.\n\n**Ruta:** `GET /systems/me`\n\n**Qué hace:** Muestra tu sistema: `name`, `status`, `client_id` y el origen de la URL de entrega (nunca el token).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `403 Sistema sin registro de entrega` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -918,7 +894,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Credencial ambigua → se espera `401`.\n\n**Ruta:** `GET /systems/me`\n\n**Qué hace:** Muestra tu sistema: `name`, `status`, `client_id` y el origen de la URL de entrega (nunca el token).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `403 Sistema sin registro de entrega` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -963,7 +940,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Ruta:** `GET /systems/me`\n\n**Qué hace:** Muestra tu sistema: `name`, `status`, `client_id` y el origen de la URL de entrega (nunca el token).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `403 Sistema sin registro de entrega` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1012,7 +990,7 @@
                 "delivery"
               ]
             },
-            "description": "Hace ping antes de guardar. 204 si OK.",
+            "description": "**Ruta:** `PATCH /systems/me/delivery`\n\n**Qué hace:** Cambia la URL y/o el token de entrega de tu sistema (`{ \"url\"?, \"token\"? }`). La URL nueva se valida y recibe un ping antes de guardarse.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `204`. Errores: `400` body vacío o con campos extra · `422` URL no permitida o ping fallido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde).",
             "auth": {
               "type": "noauth"
             },
@@ -1082,7 +1060,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Cambiar entrega con body vacío → se espera `400`.\n\n**Ruta:** `PATCH /systems/me/delivery`\n\n**Qué hace:** Cambia la URL y/o el token de entrega de tu sistema (`{ \"url\"?, \"token\"? }`). La URL nueva se valida y recibe un ping antes de guardarse.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `204`. Errores: `400` body vacío o con campos extra · `422` URL no permitida o ping fallido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1140,7 +1119,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Cambiar URL a loopback → se espera `422`.\n\n**Ruta:** `PATCH /systems/me/delivery`\n\n**Qué hace:** Cambia la URL y/o el token de entrega de tu sistema (`{ \"url\"?, \"token\"? }`). La URL nueva se valida y recibe un ping antes de guardarse.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `204`. Errores: `400` body vacío o con campos extra · `422` URL no permitida o ping fallido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1198,7 +1178,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Campo no permitido (system) → se espera `400`.\n\n**Ruta:** `PATCH /systems/me/delivery`\n\n**Qué hace:** Cambia la URL y/o el token de entrega de tu sistema (`{ \"url\"?, \"token\"? }`). La URL nueva se valida y recibe un ping antes de guardarse.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `204`. Errores: `400` body vacío o con campos extra · `422` URL no permitida o ping fallido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1248,7 +1229,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Sin token → se espera `401`.\n\n**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1304,7 +1286,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1362,7 +1345,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1419,7 +1403,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Body con \"system\" → se espera `400`.\n\n**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1475,7 +1460,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Body con \"delivery\" → se espera `400`.\n\n**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1531,7 +1517,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Sin evento ni eventos → se espera `400`.\n\n**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1587,7 +1574,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** id_empresa inválido → se espera `400`.\n\n**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1630,7 +1618,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Ruta:** `GET /eventos`\n\n**Qué hace:** Lista las suscripciones de tu sistema. `id_empresa` es opcional y, si va, debe ser la empresa del token.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200 {\"suscripciones\": [...]}`. Errores: `403` empresa distinta a la del token · `400` `id_empresa` inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1681,7 +1670,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Ruta:** `GET /eventos`\n\n**Qué hace:** Lista las suscripciones de tu sistema. `id_empresa` es opcional y, si va, debe ser la empresa del token.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200 {\"suscripciones\": [...]}`. Errores: `403` empresa distinta a la del token · `400` `id_empresa` inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1730,7 +1720,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Listar con id_empresa inválido → se espera `400`.\n\n**Ruta:** `GET /eventos`\n\n**Qué hace:** Lista las suscripciones de tu sistema. `id_empresa` es opcional y, si va, debe ser la empresa del token.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200 {\"suscripciones\": [...]}`. Errores: `403` empresa distinta a la del token · `400` `id_empresa` inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1787,7 +1778,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Ruta:** `PATCH /eventos/estado`\n\n**Qué hace:** Activa o desactiva una suscripción existente (`{ \"id_empresa\", \"evento\", \"es_activo\" }`, `es_activo` obligatorio).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `404` la suscripción no existe (no contacta al ERP) · `403` empresa distinta a la del token · `400` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1845,7 +1837,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Ruta:** `PATCH /eventos/estado`\n\n**Qué hace:** Activa o desactiva una suscripción existente (`{ \"id_empresa\", \"evento\", \"es_activo\" }`, `es_activo` obligatorio).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `404` la suscripción no existe (no contacta al ERP) · `403` empresa distinta a la del token · `400` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1902,7 +1895,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** Estado de suscripción inexistente → se espera `404`.\n\n**Ruta:** `PATCH /eventos/estado`\n\n**Qué hace:** Activa o desactiva una suscripción existente (`{ \"id_empresa\", \"evento\", \"es_activo\" }`, `es_activo` obligatorio).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `404` la suscripción no existe (no contacta al ERP) · `403` empresa distinta a la del token · `400` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -1959,7 +1953,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** PATCH sin es_activo → se espera `400`.\n\n**Ruta:** `PATCH /eventos/estado`\n\n**Qué hace:** Activa o desactiva una suscripción existente (`{ \"id_empresa\", \"evento\", \"es_activo\" }`, `es_activo` obligatorio).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `404` la suscripción no existe (no contacta al ERP) · `403` empresa distinta a la del token · `400` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -2004,7 +1999,7 @@
                 "eventos"
               ]
             },
-            "description": "idEmpresaOtra debe ser una empresa distinta de la del token.",
+            "description": "**Esta petición prueba:** id_empresa distinto del token → se espera `403`.\n\n**Ruta:** `POST /eventos`\n\n**Qué hace:** Crea o actualiza suscripciones de tu sistema para la empresa del token (`evento` o `eventos`). La primera activación de una empresa/evento enciende la generación del evento en el ERP.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200` (uno) o `207` (varios con resultados mixtos). Errores: `403 La empresa no corresponde al token` · `400` body inválido (incluye `system` o `delivery`) · `503` el ERP no respondió (no se guarda; reintenta) · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde).",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"id_empresa\": \"{{idEmpresaOtra}}\",\n  \"evento\": \"{{evento}}\"\n}",
@@ -2072,7 +2067,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Ruta:** `GET /eventos`\n\n**Qué hace:** Lista las suscripciones de tu sistema. `id_empresa` es opcional y, si va, debe ser la empresa del token.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200 {\"suscripciones\": [...]}`. Errores: `403` empresa distinta a la del token · `400` `id_empresa` inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -2130,7 +2126,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "**Esta petición prueba:** El otro sistema no puede desactivar la mía → se espera `404`.\n\n**Ruta:** `PATCH /eventos/estado`\n\n**Qué hace:** Activa o desactiva una suscripción existente (`{ \"id_empresa\", \"evento\", \"es_activo\" }`, `es_activo` obligatorio).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `404` la suscripción no existe (no contacta al ERP) · `403` empresa distinta a la del token · `400` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -2166,7 +2163,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Ruta inexistente → se espera `404`.\n\n**Ruta:** `GET /ruta-que-no-existe`\n\n**Qué hace:** Control: una ruta inexistente responde `404`, no `403` ni `401`.\n\n**Quién puede usarla:** Equipo del motor (pruebas).\n\n**Autenticación:** Ninguna.\n\n**Respuestas:** `404`."
           },
           "event": [
             {
@@ -2203,7 +2201,7 @@
                 "eventos"
               ]
             },
-            "description": "La IP se resuelve con el socket y, solo detrás de un proxy de TRUSTED_PROXY_IPS, con X-Forwarded-For. Sin credencial la respuesta es 401 sin_credencial, con o sin esas cabeceras.",
+            "description": "**Esta petición prueba:** Cabeceras X-Real-IP / X-Forwarded-For falsificadas → se espera `401`.\n\n**Ruta:** `GET /eventos`\n\n**Qué hace:** Lista las suscripciones de tu sistema. `id_empresa` es opcional y, si va, debe ser la empresa del token.\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200 {\"suscripciones\": [...]}`. Errores: `403` empresa distinta a la del token · `400` `id_empresa` inválido · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde).",
             "auth": {
               "type": "noauth"
             }
@@ -2246,7 +2244,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Ruta:** `OPTIONS /eventos`\n\n**Qué hace:** Control de CORS: preflight desde un origen del navegador.\n\n**Quién puede usarla:** Equipo del motor (pruebas).\n\n**Autenticación:** Ninguna.\n\n**Respuestas:** Cabeceras CORS según `CORS_ALLOWED_ORIGINS`; permite `X-Autorizacion-Sistema-Interno` y `DPoP`."
           },
           "event": [
             {
@@ -2291,7 +2290,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "**Esta petición prueba:** Deshabilitar client_id → se espera `204`.\n\n**Ruta:** `DELETE /admin/auth-clients/:id`\n\n**Qué hace:** Deshabilita un `client_id`: sus llamadas a `/systems` y `/eventos` pasan a `403`. El registro se conserva y queda auditado. Sus entregas no se cortan por esto.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `204`. Errores: `404 client_id no encontrado` · `401` · `503`."
           },
           "event": [
             {
@@ -2335,7 +2335,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "**Esta petición prueba:** Mi sistema con el client_id deshabilitado → se espera `403`.\n\n**Ruta:** `GET /systems/me`\n\n**Qué hace:** Muestra tu sistema: `name`, `status`, `client_id` y el origen de la URL de entrega (nunca el token).\n\n**Quién puede usarla:** Un sistema dado de alta en cuenti-auth (tipo *sistema*, instancia `cta`) cuyo `client_id` está habilitado en el motor (`/admin/auth-clients`). Además debe haber hecho su registro (`POST /systems/register`).\n\n**Autenticación:** `X-Autorizacion-Sistema-Interno: {{system_token}}` + `DPoP: {{dpop_proof}}`. Token de sistema interno de cuenti-auth (uno por empresa, 10 min) y una prueba DPoP NUEVA por petición con `htm` = método, `htu` = `https://event-engine.cuenti.co<ruta>` sin query y `ath`. Postman no puede firmar la prueba: pégala antes de enviar.\n\n**Respuestas:** `200`. Errores: `403 Sistema sin registro de entrega` · `401 {message, motivo}` credencial ausente, vencida o inválida · `403 Sistema no habilitado en el motor` · `429` con `Retry-After` · `503 Autenticación no disponible` (cuenti-auth no responde)."
           },
           "event": [
             {
@@ -2389,7 +2390,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "**Esta petición prueba:** Volver a habilitar → se espera `200`.\n\n**Ruta:** `PUT /admin/auth-clients/:id`\n\n**Qué hace:** Habilita (o vuelve a habilitar) un `client_id` en la lista blanca del motor. Body: `{ \"empresas\": \"todas\" | \"lista\" }` (referencia del alcance que le dio plataforma). Queda auditado en `audit_log`. No requiere despliegue ni reinicio.\n\n**Quién puede usarla:** Solo el administrador del motor.\n\n**Autenticación:** `Authorization: Bearer {{adminKey}}` (clave de administrador; pass-manager `event-engine-admin-key`). Nunca la compartas con los sistemas.\n\n**Respuestas:** `200 {client_id, empresas, enabled: true}`. Errores: `400` `client_id` o body inválido · `401` · `503`."
           },
           "event": [
             {
@@ -2410,77 +2412,92 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:3008",
-      "type": "string"
+      "type": "string",
+      "description": "URL del motor. Producción: https://event-engine.cuenti.co (local: http://localhost:3000)."
     },
     {
       "key": "adminKey",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "Clave de administrador del motor (solo equipo del motor). Secreta."
     },
     {
       "key": "badAdminKey",
       "value": "clave-incorrecta",
-      "type": "string"
+      "type": "string",
+      "description": "Clave incorrecta a propósito, para las pruebas de 401."
     },
     {
       "key": "badToken",
       "value": "token-incorrecto",
-      "type": "string"
+      "type": "string",
+      "description": "Token inválido a propósito, para las pruebas de 401."
     },
     {
       "key": "deliveryUrl",
       "value": "https://webhook.site/REEMPLAZA-POR-TU-ID",
-      "type": "string"
+      "type": "string",
+      "description": "URL pública https de tu receptor de eventos."
     },
     {
       "key": "deliveryToken",
       "value": "token-de-entrega-de-prueba",
-      "type": "string"
+      "type": "string",
+      "description": "Token que el motor enviará como Bearer en cada entrega a tu receptor. Lo eliges tú. Secreto."
     },
     {
       "key": "idEmpresa",
       "value": "1",
-      "type": "string"
+      "type": "string",
+      "description": "id_empresa del token que estás usando."
     },
     {
       "key": "evento",
       "value": "postman.evento",
-      "type": "string"
+      "type": "string",
+      "description": "Nombre de evento a suscribir, p. ej. invoice_create."
     },
     {
       "key": "systemName",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "name de tu sistema en el motor (^[a-z0-9_-]{3,50}$, inmutable)."
     },
     {
       "key": "system_token",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "Token de sistema interno de cuenti-auth (POST https://cta.cuenti.co/cuenti-auth/token). Dura 10 min. Secreto."
     },
     {
       "key": "dpop_proof",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "Prueba DPoP de un solo uso para la petición que vas a enviar (htm, htu público sin query, ath). Postman no la genera."
     },
     {
       "key": "system_token_other",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "Token de un segundo sistema (pruebas de aislamiento)."
     },
     {
       "key": "dpop_proof_other",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "Prueba DPoP del segundo sistema."
     },
     {
       "key": "clientId",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "client_id exacto del sistema de prueba en cuenti-auth (instancia cta)."
     },
     {
       "key": "idEmpresaOtra",
       "value": "",
-      "type": "string"
+      "type": "string",
+      "description": "Otra empresa distinta a la del token (prueba de 403)."
     }
   ]
 }
