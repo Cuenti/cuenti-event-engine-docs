@@ -1383,7 +1383,7 @@ Detalles del ejemplo:
 
 ### 12.1 Checklist ordenada
 
-1. [ ] Pedí al administrador la URL base del motor (puede cambiar durante la migración: configurala como variable, no la fijes en el código).
+1. [ ] Pedí al administrador la URL base del motor (configurala como variable, no la fijes en el código).
 2. [ ] Pedí a la plataforma el alta de tu sistema en cuenti-auth y guardá tu `client_id` y tu clave de firma en un gestor de secretos.
 3. [ ] Pasale tu `client_id` al administrador y pedile que lo habilite (`PUT /admin/auth-clients/<client_id>`).
 4. [ ] Confirmá con el administrador si hay lista de hosts permitidos para las URL de entrega y qué tipos de evento emite el origen.
@@ -1531,7 +1531,7 @@ En `docs/postman/` del repositorio del motor hay:
 
 | Variable | Qué poner |
 |---|---|
-| `baseUrl` | La URL base del motor que te dio el administrador. Puede cambiar (por ejemplo de IP a dominio) cuando termine la migración: es la única variable que tocás en ese caso. |
+| `baseUrl` | La URL base del motor que te dio el administrador. Configurala como variable: no la fijes en el código. |
 | `system_token` | Tu token de sistema de cuenti-auth. |
 | `dpop_proof` | Una prueba DPoP **nueva para cada petición**. Postman no puede firmarla: la generás con tu clave y la pegás antes de enviar. |
 | `systemName` | El nombre de tu sistema: minúsculas, números, `-` y `_`, de 3 a 50 caracteres. |
@@ -1798,17 +1798,7 @@ Los esquemas siguen JSON Schema (draft 2020-12). Son descriptivos: la autoridad 
 
 **Contrato v1.** Es la única versión del contrato de entregas. Todas las entregas y pings llevan `X-Contract-Version: 1`. Si en el futuro cambia el contrato, el valor de ese header lo va a indicar.
 
-**Si venís de la versión anterior del motor:**
-
-| Antes | Ahora |
-|---|---|
-| El motor tenía credenciales propias para los sistemas | La identidad la maneja cuenti-auth: cada llamada lleva un token de sistema y una prueba DPoP ([sección 4](#4-autenticación)). No hay coexistencia: las credenciales anteriores ya no se aceptan. |
-| Alta con una credencial que daba el administrador | La plataforma da de alta el sistema en cuenti-auth, el administrador habilita su `client_id` y el sistema llama a `POST /systems/register` ([3.1](#31-alta-y-habilitación-del-sistema)). |
-| Los sistemas existentes recibieron credenciales del administrador | Los sistemas existentes se vincularon a su `client_id` con un script del administrador. Conservan su nombre, sus suscripciones y sus colas. |
-| `/eventos` aceptaba cualquier `id_empresa` del sistema | `id_empresa` tiene que ser la empresa del token (`403` si no) |
-| Rutas `/failsafe/*` con el header `X-Failsafe-Key` | Retiradas: responden `404`. `failsafe` y `failsafe_sesion` son sistemas comunes que usan `/eventos` con su propio `client_id`. |
-| `GET /failsafe/suscripciones` | `GET /eventos` |
-| Suscripción con metadatos `delivery` | Sin `delivery`: un body con `delivery` responde `400`. Todos los sistemas reciben el mismo contrato. |
+Las credenciales propias del motor de versiones anteriores (`cev_…`, `rk_…` y contraseña) ya no se aceptan: la identidad la maneja cuenti-auth ([sección 4](#4-autenticación)).
 
 ---
 

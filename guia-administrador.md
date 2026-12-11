@@ -33,7 +33,7 @@ Documentos relacionados (para otros públicos):
 
 | Documento | Público | Contenido |
 |---|---|---|
-| [README.md](../README.md) | Operador / dev del motor (inglés) | Modelo de procesamiento, variables, acceso y cuenti-auth, corte de la autenticación. |
+| [README.md](../README.md) | Operador / dev del motor (inglés) | Modelo de procesamiento, variables, acceso y autenticación con cuenti-auth. |
 | [docs/guia-desarrollador.md](guia-desarrollador.md) | Dev de un sistema consumidor | Guía completa de integración: autenticación con cuenti-auth, registro, suscripciones (`/eventos`), recepción de entregas y errores. |
 | [docs/contrato-entregas-v1.md](contrato-entregas-v1.md) | Dev de un sistema receptor | Contrato de entrega, ping y registro con cuenti-auth. |
 | [docs/solicitar-integracion.md](solicitar-integracion.md) | Equipo que quiere integrarse | Cómo solicitar e implementar una integración (cuenti-auth): punto de partida para los equipos nuevos. Pasalo a quien te pida acceso. |
@@ -62,10 +62,10 @@ No existe ningún endpoint de administración para crear, borrar o revocar siste
 | Acceso | Habilitar o deshabilitar un `client_id` | A demanda | [5](#5-autenticación-con-cuenti-auth-y-clientes-habilitados), [9.3](#93-c-habilitar-o-deshabilitar-un-client_id) |
 | Secretos | Rotar la clave de administrador | Periódica / incidente | [9.4](#94-d-rotar-la-clave-de-administrador) |
 | Secretos | Rotar el llavero de cifrado | Periódica / incidente | [9.5](#95-e-rotar-el-llavero-de-cifrado) |
-| Sistemas | Vincular sistemas preexistentes con su `client_id` | Corte / excepcional | [6.4](#64-vincular-sistemas-existentes-migrateauth-clients) |
+| Sistemas | Vincular sistemas preexistentes con su `client_id` | Excepcional | [6.3](#63-vincular-sistemas-existentes-migrateauth-clients) |
 | Sistemas | Revocar un sistema comprometido | Incidente | [9.7](#97-g-sistema-comprometido-o-abusivo) |
 | Colas | Vigilar y reprocesar `.failed` | Diaria | [8.6](#86-reproceso-de-las-colas-failed) |
-| Infraestructura | Desplegar, reiniciar, revertir | A demanda | [9.1](#91-a-puesta-en-producción-y-corte-de-la-autenticación-a-cuenti-auth), [9.13](#913-m-restaurar-tras-un-despliegue-fallido) |
+| Infraestructura | Desplegar, reiniciar, revertir | A demanda | [9.1](#91-a-despliegue-en-producción), [9.13](#913-m-restaurar-tras-un-despliegue-fallido) |
 | Infraestructura | Backups de Mongo y del llavero | Diaria / semanal | [8.7](#87-backups) |
 
 ### 0.4 Convenciones
@@ -80,14 +80,11 @@ No existe ningún endpoint de administración para crear, borrar o revocar siste
 | `192.0.2.0/24`, `203.0.113.0/24`, `198.51.100.0/24`, `2001:db8::/32` | Rangos de documentación (RFC 5737 / RFC 3849) usados en los ejemplos. |
 | `<Q>` | Nombre de la cola principal (`RABBIT_QUEUE_NAME`, por defecto `erp.events.batch`, o `rabbit_queue_name` del secreto de RabbitMQ; ver [1.4](#14-colas-de-rabbitmq)). |
 
-**`pnpm …` frente a `node dist/…`.** Los scripts `migrate:*` de `package.json` usan `tsx` (dependencia de desarrollo). En un host instalado con `pnpm install --prod` no hay `tsx`: usá la forma compilada `node dist/scripts/<nombre>.script.js`, que existe después de `pnpm build`. Ambas formas hacen exactamente lo mismo. Ejecutá siempre los scripts **desde el directorio del proyecto**: leen `.env` del directorio actual.
+**`pnpm …` frente a `node dist/…`.** El script `migrate:auth-clients` de `package.json` usa `tsx` (dependencia de desarrollo). En un host instalado con `pnpm install --prod` no hay `tsx`: usá la forma compilada `node dist/scripts/linkAuthClients.script.js`, que existe después de `pnpm build`. Ambas formas hacen exactamente lo mismo. Ejecutá siempre el script **desde el directorio del proyecto**: lee `.env` del directorio actual.
 
 | `pnpm` (desarrollo / host con devDependencies) | Compilado (host `--prod`) |
 |---|---|
-| `pnpm migrate:systems <manifest.json> [--skip-ping]` | `node dist/scripts/migrateSystems.script.js <manifest.json> [--skip-ping]` |
-| `pnpm migrate:delivery-jobs` | `node dist/scripts/migrateDeliveryJobs.script.js` |
 | `pnpm migrate:auth-clients <manifest.json>` | `node dist/scripts/linkAuthClients.script.js <manifest.json>` |
-| `pnpm migrate:subscriptions <manifest.json>` | `node dist/scripts/importSubscriptions.script.js <manifest.json>` |
 
 Los mensajes del motor se citan **textualmente**, incluidos los que no llevan tilde (por ejemplo `Keyring invalido`).
 
@@ -384,8 +381,8 @@ openssl rand -base64 32
 Qué pasa en los procesos en marcha:
 
 - Cada proceso tiene el llavero en caché. Sigue **cifrando** con el `current` viejo (que sigue existiendo) hasta que reinicia o hasta que relee el llavero.
-- Cuando un proceso encuentra un documento cifrado con una versión que no conoce (por ejemplo, uno que cifró `migrate:systems` o un proceso ya reiniciado con la versión nueva), relee pass-manager (`fresh`), como mucho una vez cada 30 s por proceso, y reintenta. Desde ese momento también cifra con la versión nueva.
-- Los documentos ya cifrados **no se recifran solos**: un documento pasa a la versión nueva solo cuando se cambia su entrega (`PATCH /systems/me/delivery` o `migrate:systems`). Por eso las llaves viejas tienen que quedarse mientras algún documento las use:
+- Cuando un proceso encuentra un documento cifrado con una versión que no conoce (por ejemplo, uno que cifró un proceso ya reiniciado con la versión nueva), relee pass-manager (`fresh`), como mucho una vez cada 30 s por proceso, y reintenta. Desde ese momento también cifra con la versión nueva.
+- Los documentos ya cifrados **no se recifran solos**: un documento pasa a la versión nueva solo cuando se cambia su entrega (`PATCH /systems/me/delivery`). Por eso las llaves viejas tienen que quedarse mientras algún documento las use:
 
 ```javascript
 // mongosh: documentos por versión de llave
@@ -407,7 +404,7 @@ La clave se lee una vez y queda en caché **toda la vida del proceso**. Un fallo
 | Credenciales RabbitMQ | No arranca. | Corregir el slug `SLUG_QUEUE_CONNECTOR`. |
 | Clave de administrador | `/admin/*` responde `503`; el resto funciona. | Crear una nueva y reiniciar. |
 | Llave de backend de cuenti-auth | Todas las rutas `/systems` y `/eventos` responden `503 Autenticación no disponible`; las entregas y `/admin` siguen. | Pedir a la plataforma una llave nueva. Si está en `CUENTI_BACKEND_KEY` (`.env`): editar el `.env` y `pm2 restart cuenti-event-engine-new`. Si está en pass-manager: guardarla en el slug; el motor la relee solo tras el siguiente rechazo (mínimo 30 s entre recargas), sin reiniciar. |
-| **Llavero de cifrado** (todas las versiones) | Ningún token de entrega se puede descifrar: **todas** las entregas fallan hasta `.failed`. El arranque también falla si no hay llavero válido. | Crear un llavero nuevo con una **versión nueva** (por ejemplo `current: "10"`, `key_10`) para no confundir versiones, y volver a cargar cada token de entrega: cada dev con `PATCH /systems/me/delivery` **enviando `token`** (si solo envía `url`, el motor intenta descifrar el viejo y falla), o el administrador con `migrate:systems` y un manifiesto con los tokens. Luego reprocesar `.failed`. |
+| **Llavero de cifrado** (todas las versiones) | Ningún token de entrega se puede descifrar: **todas** las entregas fallan hasta `.failed`. El arranque también falla si no hay llavero válido. | Crear un llavero nuevo con una **versión nueva** (por ejemplo `current: "10"`, `key_10`) para no confundir versiones, y volver a cargar cada token de entrega: cada dev con `PATCH /systems/me/delivery` **enviando `token`** (si solo envía `url`, el motor intenta descifrar el viejo y falla). Luego reprocesar `.failed`. |
 | Una versión vieja del llavero | Fallan las entregas de los sistemas cifrados con esa versión. | Restaurar esa llave en el payload, o recargar esos tokens como en la fila anterior. |
 
 ### 2.8 LOCAL_SECRETS_FILE (solo pruebas locales)
@@ -492,7 +489,7 @@ La clave se lee una vez y queda en caché **toda la vida del proceso**. Un fallo
 
 | Variable | Tipo | Default | Efecto |
 |---|---|---|---|
-| `WEBHOOK_REQUEST_TIMEOUT_MS` | entero > 0 | `20000` | Timeout de cada `POST` de entrega y de cada ping (registro, cambio de entrega, `migrate:systems`). |
+| `WEBHOOK_REQUEST_TIMEOUT_MS` | entero > 0 | `20000` | Timeout de cada `POST` de entrega y de cada ping (registro y cambio de entrega). |
 | `DELIVERY_LEASE_MS` | entero > 0 | `120000` | Lease del claim en `event_deliveries`; se renueva cada `DELIVERY_LEASE_MS / 3` durante el envío. |
 | `DELIVERY_ALLOWED_HOSTS` | lista | vacío | Si no está vacía, solo esos nombres de host (coincidencia exacta, sin puerto, sin distinguir mayúsculas) valen como URL de entrega. Vacía = cualquiera que pase la guarda anti-SSRF. |
 | `SYSTEMS_REFRESH_MS` | entero > 0 | `30000` | Cada cuánto se vuelve a listar `systems` para registrar consumers de sistemas nuevos. |
@@ -534,7 +531,7 @@ La clave se lee una vez y queda en caché **toda la vida del proceso**. Un fallo
 | `REGISTRATION_KEY_TTL_MS`, `ACCESS_TOKEN_GRACE_MS` | Nada: el motor ya no emite llaves de registro ni tokens de acceso. La identidad la da cuenti-auth. |
 | `EVENT_CONFIG_TRUST_PROXY_HOPS` | `TRUSTED_PROXY_IPS` (IPs o rangos CIDR), con regla estricta ([4.3](#43-cómo-se-resuelve-la-ip-del-cliente)). |
 
-El motor ignora estas variables si siguen en el entorno. Quitalas igual del despliegue para no confundir. Conservá una copia de sus valores para un rollback a la versión anterior (ver [9.13](#913-m-restaurar-tras-un-despliegue-fallido)). Las colecciones `system_tokens` y `registration_keys` y el campo `passwordHash` ya no se leen, pero no se borran.
+El motor ignora estas variables si siguen en el entorno. Quitalas igual del despliegue para no confundir. Las colecciones `system_tokens` y `registration_keys` y el campo `passwordHash` ya no se leen, pero no se borran.
 
 ### 3.4 Validaciones del schema que conviene recordar
 
@@ -882,7 +879,7 @@ Errores: `400 {"message":"client_id inválido"}`, `400 {"message":"Cuerpo invál
 |---|---|---|
 | `DELETE /admin/auth-clients/<client_id>` | ninguno | Deshabilita (el registro se conserva): `204`. `404 {"message":"client_id no encontrado"}` si no existe. |
 
-Efecto inmediato: las llamadas de ese `client_id` responden `403 Sistema no habilitado en el motor`. Sus colas, suscripciones y entregas no se tocan: los eventos siguen en cola y se entregan al receptor. Para detener también las entregas, ver [6.6](#66-estados-del-sistema-revocar-y-reactivar). Un `PUT` posterior lo habilita otra vez.
+Efecto inmediato: las llamadas de ese `client_id` responden `403 Sistema no habilitado en el motor`. Sus colas, suscripciones y entregas no se tocan: los eventos siguen en cola y se entregan al receptor. Para detener también las entregas, ver [6.5](#65-estados-del-sistema-revocar-y-reactivar). Un `PUT` posterior lo habilita otra vez.
 
 ### 5.5 Listar y auditar
 
@@ -936,12 +933,12 @@ unset ADMIN_KEY
 |---|---|---|
 | Habilitar un `client_id` de cuenti-auth en el motor | Sí, de administración: `PUT /admin/auth-clients/<client_id>` | El administrador ([5.3](#53-habilitar-un-client_id-put-adminauth-clientsclient_id)). |
 | Cortar el acceso de un `client_id` | Sí: `DELETE /admin/auth-clients/<client_id>` | El administrador ([5.4](#54-deshabilitar-un-client_id)). |
-| Crear un sistema | Sí, autoservicio: `POST /systems/register` (token de sistema y DPoP; el `client_id` debe estar habilitado) | El dev. El admin puede cargar o corregir sistemas con `migrate:systems`. |
+| Crear un sistema | Sí, autoservicio: `POST /systems/register` (token de sistema y DPoP; el `client_id` debe estar habilitado) | El dev. Un sistema que ya existía se vincula con `migrate:auth-clients` ([6.3](#63-vincular-sistemas-existentes-migrateauth-clients)). |
 | Cambiar URL o token de entrega | Sí: `PATCH /systems/me/delivery` | El dev. Ping previo; solo guarda si el receptor responde `2xx`. |
 | Ver su sistema | Sí: `GET /systems/me` | Nombre, estado, `client_id` y origen de la URL. |
-| Vincular un sistema existente con su `client_id` | No | Admin: `migrate:auth-clients` ([6.4](#64-vincular-sistemas-existentes-migrateauth-clients)). |
-| **Revocar / reactivar** un sistema | No | Admin, en Mongo ([6.6](#66-estados-del-sistema-revocar-y-reactivar)). |
-| **Borrar** un sistema | No | Desaconsejado ([6.10](#610-eliminar-un-sistema)). |
+| Vincular un sistema existente con su `client_id` | No | Admin: `migrate:auth-clients` ([6.3](#63-vincular-sistemas-existentes-migrateauth-clients)). |
+| **Revocar / reactivar** un sistema | No | Admin, en Mongo ([6.5](#65-estados-del-sistema-revocar-y-reactivar)). |
+| **Borrar** un sistema | No | Desaconsejado ([6.9](#69-eliminar-un-sistema)). |
 | Renombrar un sistema | No | Imposible en la práctica ([6.2](#62-nombres-de-sistema)). |
 | Ver suscripciones de otro sistema | No | Admin, en Mongo. |
 
@@ -954,60 +951,9 @@ Un `client_id` tiene como máximo un sistema registrado, y el motor rechaza vinc
 - **Inmutables**: el nombre está en las suscripciones (`event_subscriptions.system`), en el nombre de sus colas (`<Q>.delivery.<nombre>`), en las claves de entrega y en el AAD del cifrado del token de entrega. Si cambiás `name` a mano, su token de entrega deja de descifrarse, sus suscripciones quedan huérfanas y sus jobs van a otra cola.
 - El descubrimiento de consumers ignora (con aviso `[DeliveryConsumers] WARN invalid system name skipped: …`) documentos con nombres que no cumplen el patrón.
 
-### 6.3 Cargar o corregir sistemas: migrate:systems
+### 6.3 Vincular sistemas existentes: migrate:auth-clients
 
-Herramienta de la fase 1 para cargar sistemas desde el host del motor (un sistema cargado así queda sin `auth` hasta vincularlo con `migrate:auth-clients`, [6.4](#64-vincular-sistemas-existentes-migrateauth-clients), o hasta que su dueño lo registre). Útil para corregir URL o token de entrega de un sistema cuando el dev no puede hacerlo.
-
-Manifiesto (array JSON no vacío):
-
-```json
-[
-  { "name": "mobile", "url": "https://mobile.example.com/hooks/events", "token": "<token de entrega>", "status": "active" },
-  { "name": "integrador", "url": "http://192.0.2.15:8080/eventos", "token": "<token de entrega>" }
-]
-```
-
-| Campo | Regla |
-|---|---|
-| `name` | Patrón de [6.2](#62-nombres-de-sistema); sin repetir dentro del manifiesto. |
-| `url` | `http:` o `https:`. |
-| `token` | Texto no vacío (es el token **de entrega** que el motor envía al receptor). |
-| `status` | `"active"` o `"revoked"`. **Si se omite vale `"active"`.** |
-
-Comportamiento:
-
-1. Valida **todo** el manifiesto antes de escribir.
-2. Salvo `--skip-ping`, hace un ping (`X-Delivery-Type: ping`, body `{}`) a cada URL con su token, en paralelo, con `WEBHOOK_REQUEST_TIMEOUT_MS`. Si alguno no responde `2xx`, no escribe nada: `Ping failed for: <nombre> (<origen> responded <código>), …` o `… (Request to <origen> failed (<ErrorName>))`.
-3. Hace upsert por `name`, uno por uno: fija `status`, `delivery.url`, `delivery.token` (cifrado con el `current` del llavero, leído fresco al iniciar el script) y `updatedAt`; `createdAt` solo al insertar. **No toca `auth`** (el vínculo con cuenti-auth).
-4. Imprime `Applied systems: <nombre>, <nombre>`.
-
-Advertencias:
-
-- **Reactiva sistemas revocados** si el manifiesto omite `status`. Al corregir un sistema revocado, poné `"status": "revoked"` explícito.
-- **No aplica la guarda anti-SSRF** ni `DELIVERY_ALLOWED_HOSTS` (solo el ping). Una URL a loopback o a una interfaz del host se cargará, pero cada entrega fallará de forma permanente (`.failed`). Revisá las URLs antes (ver [9.1](#91-a-puesta-en-producción-y-corte-de-la-autenticación-a-cuenti-auth), prerrequisito 5).
-- Las banderas desconocidas se **ignoran** (solo se reconoce `--skip-ping`; el primer argumento que no empieza con `--` es el manifiesto).
-- Las escrituras no son transaccionales: si Mongo falla a mitad, quedan aplicadas las anteriores. Es idempotente: volvé a ejecutarlo.
-- El manifiesto contiene tokens en claro: crealo con permisos `600`, fuera del repositorio, y borralo (`shred -u`) al terminar. Si el JSON está mal formado, el error de `JSON.parse` de Node puede citar un fragmento del archivo: no compartas esa salida.
-
-Errores de validación (exactos; `#<i>` empieza en `0`):
-
-| Mensaje | Causa |
-|---|---|
-| `Usage: pnpm migrate:systems <manifest.json> [--skip-ping]` | Falta el archivo. |
-| `Manifest must be a non-empty array` | No es un array o está vacío. |
-| `Manifest entry #<i>: must be an object` | Entrada que no es objeto. |
-| `Manifest entry #<i>: invalid name` | Nombre fuera del patrón. |
-| `Manifest entry #<i>: duplicate name <nombre>` | Nombre repetido. |
-| `Manifest entry #<i> (<nombre>): invalid url` | URL no interpretable. |
-| `Manifest entry #<i> (<nombre>): url must be http or https` | Otro protocolo. |
-| `Manifest entry #<i> (<nombre>): empty token` | Token vacío o no texto. |
-| `Manifest entry #<i> (<nombre>): invalid status` | `status` distinto de `active`/`revoked`. |
-
-Código de salida: `0` si aplicó todo; `1` ante cualquier error.
-
-### 6.4 Vincular sistemas existentes: migrate:auth-clients
-
-Para sistemas que ya existen en `systems` (por ejemplo, cargados con `migrate:systems`) y todavía no tienen un `client_id` de cuenti-auth. Se ejecuta **en el host del motor**, con el proyecto compilado (`pnpm build`) y `MONGODB_URI` definida. En el servidor de producción `tsx` no está instalado: usá la forma compilada (`node dist/scripts/linkAuthClients.script.js <manifiesto.json>`). `pnpm migrate:auth-clients` es la forma de desarrollo.
+Para sistemas que ya existen en `systems` y todavía no tienen un `client_id` de cuenti-auth. Se ejecuta **en el host del motor**, con el proyecto compilado (`pnpm build`) y `MONGODB_URI` definida. En el servidor de producción `tsx` no está instalado: usá la forma compilada (`node dist/scripts/linkAuthClients.script.js <manifiesto.json>`). `pnpm migrate:auth-clients` es la forma de desarrollo.
 
 ```bash
 pnpm migrate:auth-clients <manifest.json>
@@ -1050,9 +996,9 @@ Errores de validación (`#<i>` empieza en `0`):
 | `System "<nombre>" is already linked to <tipo> "<id>"` | Ya tiene otra identidad. |
 | `client_id "<id>" is already linked to system "<nombre>"` | El `client_id` ya es de otro sistema. |
 
-Ejecutalo antes del despliegue o justo después: mientras un sistema no esté vinculado, sus llamadas a `/eventos` responden `403 Sistema sin registro de entrega`.
+Mientras un sistema no esté vinculado, sus llamadas a `/eventos` responden `403 Sistema sin registro de entrega`.
 
-### 6.5 Alta autoservicio: qué ve el administrador
+### 6.4 Alta autoservicio: qué ve el administrador
 
 Nada, salvo que mire Mongo: el registro no notifica ni registra en el log el éxito. Para ver altas recientes:
 
@@ -1065,9 +1011,9 @@ db.systems.find(
 
 `auth.id` es el `client_id` de cuenti-auth del sistema.
 
-### 6.6 Estados del sistema: revocar y reactivar
+### 6.5 Estados del sistema: revocar y reactivar
 
-`status` vale `"active"` o `"revoked"`. Solo se cambia en Mongo (o con `migrate:systems`).
+`status` vale `"active"` o `"revoked"`. Solo se cambia en Mongo, directamente por el administrador (no hay endpoint).
 
 **Revocar:**
 
@@ -1112,7 +1058,7 @@ db.event_subscriptions.updateMany(
 
 Anotá cuáles desactivaste (por ejemplo, exportalas antes con `find`) para poder reactivarlas exactamente.
 
-### 6.7 Ver el vínculo de un sistema con su client_id
+### 6.6 Ver el vínculo de un sistema con su client_id
 
 ```javascript
 // El client_id de un sistema y si está habilitado en el motor
@@ -1136,29 +1082,29 @@ db.systems.findOne({ 'auth.id': '<client_id>' }, { _id: 0, name: 1, status: 1 })
 
 El motor no guarda tokens de acceso: no hay nada que identificar por prefijo ni por hash. Los tokens los emite y los revoca cuenti-auth.
 
-### 6.8 Cortar el acceso de un sistema
+### 6.7 Cortar el acceso de un sistema
 
 | Qué querés | Cómo | Efecto |
 |---|---|---|
 | Que no pueda llamar al API, sin tocar sus entregas | `DELETE /admin/auth-clients/<client_id>` ([5.4](#54-deshabilitar-un-client_id)) | `403 Sistema no habilitado en el motor` en todas sus llamadas, de inmediato. Sus entregas siguen. |
-| Que no pueda llamar al API ni reciba entregas | Lo anterior más revocar el sistema ([6.6](#66-estados-del-sistema-revocar-y-reactivar)) | Además, sus jobs terminan `skipped`. |
+| Que no pueda llamar al API ni reciba entregas | Lo anterior más revocar el sistema ([6.5](#65-estados-del-sistema-revocar-y-reactivar)) | Además, sus jobs terminan `skipped`. |
 | Que su credencial de cuenti-auth deje de valer | La plataforma revoca el cliente o rota su clave en cuenti-auth | Sus tokens dejan de validarse (`401`). El motor no puede hacerlo por su cuenta. |
 
 Cada alta y baja queda en `audit_log` ([5.5](#55-listar-y-auditar)).
 
-### 6.9 Cambiar la URL o el token de entrega como administrador
+### 6.8 Cambiar la URL o el token de entrega como administrador
 
 Lo normal es que lo haga el dev con `PATCH /systems/me/delivery`. Si el administrador tiene que hacerlo:
 
 | Opción | Cuándo | Cómo |
 |---|---|---|
-| `migrate:systems` | Cambiar token, o URL y token. | Manifiesto con `name`, `url`, `token` y **`status` explícito**. Hace ping salvo `--skip-ping`. |
+| Que lo haga el dev | Cambiar token, o URL y token. | `PATCH /systems/me/delivery` con `url` y/o `token` (ping previo). Es la única vía que cifra un token nuevo. |
 | Mongo, solo la URL | El dev no puede y no tenés el token de entrega. | `db.systems.updateOne({ name: 'mi-sistema' }, { $set: { 'delivery.url': 'https://nuevo.example.com/hook', updatedAt: new Date() } })`. La URL va en claro y no forma parte del cifrado: el token sigue descifrándose. No hay ping ni guarda en el momento, pero la guarda se aplica en cada entrega. |
 | Mongo, el token | **Nunca.** | `delivery.token` está cifrado (AES-256-GCM, AAD = nombre); editarlo a mano lo vuelve indescifrable. |
 
 El deliverer lee el sistema en cada intento, así que el cambio vale para los jobs en reintento sin mandarlos a `.failed`.
 
-### 6.10 Eliminar un sistema
+### 6.9 Eliminar un sistema
 
 No hay endpoint y **no se recomienda** borrar el documento. Consecuencias de `db.systems.deleteOne(...)`:
 
@@ -1171,7 +1117,7 @@ No hay endpoint y **no se recomienda** borrar el documento. Consecuencias de `db
 
 Procedimiento recomendado para dar de baja definitiva (en lugar de borrar):
 
-1. Revocalo ([6.6](#66-estados-del-sistema-revocar-y-reactivar)).
+1. Revocalo ([6.5](#65-estados-del-sistema-revocar-y-reactivar)).
 2. Desactivá sus suscripciones (`es_activo: false`).
 3. Deshabilitá su `client_id` ([5.4](#54-deshabilitar-un-client_id)).
 4. Esperá que `<Q>.delivery.<nombre>` y `.retry` lleguen a 0.
@@ -1179,7 +1125,7 @@ Procedimiento recomendado para dar de baja definitiva (en lugar de borrar):
 
 Si aun así borrás el documento, hacelo después de los pasos 1–5 y eliminá también sus colas (`<Q>.delivery.<nombre>`, `.retry`, `.failed`) desde RabbitMQ cuando estén vacías, sabiendo que el nombre queda libre.
 
-### 6.11 Consultas mongosh útiles
+### 6.10 Consultas mongosh útiles
 
 ```javascript
 // Sistemas sin secretos
@@ -1240,67 +1186,17 @@ db.event_deliveries.find({ state: 'processing', lease_until: { $lt: new Date() }
 | `check` | `pnpm run typecheck && pnpm run lint:ci` | Tipos + Biome en modo CI. | |
 | `typecheck` | `tsc --noEmit -p tsconfig.json` | Solo tipos. | |
 | `lint` / `lint:ci` / `format` | Biome (`lint --write`, `ci`, `format --write`) | Estilo. | `lint` y `format` modifican archivos. |
-| `migrate:systems` | `tsx src/scripts/migrateSystems.script.ts` | Carga/corrige sistemas ([6.3](#63-cargar-o-corregir-sistemas-migratesystems)). | |
-| `migrate:delivery-jobs` | `tsx src/scripts/migrateDeliveryJobs.script.ts` | Convierte jobs v1 de `.failed` a v2 ([7.4](#74-migratedelivery-jobs)). | |
-| `migrate:auth-clients` | `tsx src/scripts/linkAuthClients.script.ts` | Vincula sistemas existentes con su `client_id` ([6.4](#64-vincular-sistemas-existentes-migrateauth-clients)). | |
-| `migrate:subscriptions` | `tsx src/scripts/importSubscriptions.script.ts` | Importa suscripciones ([7.5](#75-migratesubscriptions)). | |
+| `migrate:auth-clients` | `tsx src/scripts/linkAuthClients.script.ts` | Vincula sistemas existentes con su `client_id` ([6.3](#63-vincular-sistemas-existentes-migrateauth-clients)). | |
 
-### 7.2 Requisitos comunes de los scripts migrate
+### 7.2 Requisitos del script migrate:auth-clients
 
-- Se ejecutan **en el host del motor**, desde el directorio del proyecto (leen `.env`; el schema del entorno se valida igual que en el motor, así que `PORT` tiene que estar definida).
-- Cada uno se conecta a Mongo con `MONGODB_URI` y, al conectar, asegura los índices.
-- Imprimen el mensaje del error en stderr y salen con código `1` ante un fallo; cierran Mongo (y RabbitMQ si lo usan) al terminar.
+- Se ejecuta **en el host del motor**, desde el directorio del proyecto (lee `.env`; el schema del entorno se valida igual que en el motor, así que `PORT` tiene que estar definida).
+- Se conecta a Mongo con `MONGODB_URI` y, al conectar, asegura los índices.
+- Imprime el mensaje del error en stderr y sale con código `1` ante un fallo; cierra Mongo al terminar.
 
 | Script | Mongo | pass-manager | RabbitMQ | Red a receptores | Idempotente |
 |---|---|---|---|---|---|
-| `migrate:systems` | Sí | Sí (llavero) | No | Sí (ping) | Sí |
-| `migrate:delivery-jobs` | Sí | Sí (slug de RabbitMQ) | Sí | No | Sí |
 | `migrate:auth-clients` | Sí | No | No | No | Sí |
-| `migrate:subscriptions` | Sí | No | No | No | Sí (upsert) |
-
-### 7.3 migrate:ip-rules (eliminado)
-
-El script `migrate:ip-rules` y `migrateIpRules.script` se eliminaron en la fase 3 junto con el filtro de IP global. Si quedó `ip_rules` en Mongo, ya no se usa y puede borrarse a mano (`db.ip_rules.drop()`).
-
-### 7.4 migrate:delivery-jobs
-
-Convierte jobs de entrega `version: 1` (formato de versiones anteriores) que hayan quedado en `.failed` al formato `version: 2` que acepta el motor actual.
-
-```bash
-pnpm migrate:delivery-jobs
-# compilado: node dist/scripts/migrateDeliveryJobs.script.js
-```
-
-- Recorre `<Q>.delivery.<nombre>.failed` para cada nombre de `systems` (lo declara si no existía).
-- Por cada mensaje: si es `version: 1`, reconstruye el body desde `event.data`, conserva `system`, `event` y las cabeceras `x-*`, lo publica con confirmación en la **misma** `.failed` y luego hace ACK del original. Los mensajes que no son v1 se devuelven intactos; los que no se pueden convertir se devuelven y se informan: `[migrate] <cola>: job no convertido (event.id=<id>): <motivo>`.
-- Salida por cola: `<cola>: converted=<n> untouched=<n> failed=<n>`; un error de cola: `<cola>: error: <mensaje>`.
-- Código `1` si alguna cola tuvo `failed > 0` o error.
-- Idempotente. Los convertidos **siguen en `.failed`**: reprocesalos después ([8.6](#86-reproceso-de-las-colas-failed)).
-
-### 7.5 migrate:subscriptions
-
-Importa suscripciones explícitas **sin** pasar por el productor. No sirve para activar fuentes nuevas.
-
-```bash
-pnpm migrate:subscriptions ./suscripciones.json
-# compilado: node dist/scripts/importSubscriptions.script.js ./suscripciones.json
-```
-
-```json
-[
-  { "id_empresa": "123", "evento": "invoice_create", "system": "mobile", "es_activo": true },
-  { "id_empresa": 456, "eventos": ["payment_create", "payment_update"], "system": "integrador", "es_activo": false }
-]
-```
-
-| Regla | Detalle |
-|---|---|
-| Campos | `id_empresa` (número o texto de dígitos sin cero inicial), `evento` y/o `eventos` (al menos uno), `system` (patrón de nombre), `es_activo` **obligatorio**. Campos extra: error. |
-| Validación previa | Todo el manifiesto; duplicados (`Duplicate subscription in manifest: ["<empresa>","<evento>","<sistema>"]`); cada `system` con `es_activo: true` debe existir en `systems` (`Subscription manifest references unknown systems: <a>, <b>`). |
-| Otros errores | `Subscription manifest must be an array`, `Invalid subscription manifest: <detalle>`, `Usage: pnpm migrate:subscriptions <manifest.json>`. |
-| Escritura | Upsert por `(id_empresa, evento, system)`, uno por uno. |
-| Salida | `Imported <n> explicit subscriptions`. |
-| Código | `0` / `1`. En error imprime el objeto de error completo. |
 
 ---
 
@@ -1540,11 +1436,11 @@ Segundo flujo, independiente del normal, para sistemas registrados con `is_cache
 
 Cada runbook indica pasos, comandos, verificación y vuelta atrás. Antes de empezar cualquiera, abrí un ticket y anotá hora y responsable.
 
-### 9.1 (a) Puesta en producción y corte de la autenticación a cuenti-auth
+### 9.1 (a) Despliegue en producción
 
-Es un **corte directo**: el binario nuevo deja de aceptar las credenciales propias anteriores y autentica solo con cuenti-auth. No hay período de coexistencia. El núcleo de eventos (loader, RabbitMQ, router, deliverers, contrato de entrega, guarda anti-SSRF y tokens de entrega cifrados) no cambia. Los sistemas conservan su nombre, suscripciones, colas y claves de entrega.
+Despliegue de una versión nueva del motor en producción. El núcleo de eventos (loader, RabbitMQ, router, deliverers, contrato de entrega, guarda anti-SSRF y tokens de entrega cifrados) y la autenticación con cuenti-auth ya están en producción; el detalle del servidor está en "Despliegue en el servidor de producción" más abajo.
 
-**Prerrequisitos (antes de nada):**
+**Prerrequisitos:**
 
 1. **TLS** delante del motor (nginx, [4.4](#44-configuración-recomendada-de-nginx)): el token de sistema y la prueba DPoP viajan en cada petición.
 2. **Resolución de IP** correcta: `TRUSTED_PROXY_IPS` con los proxies (IPs o rangos CIDR; en producción `127.0.0.1,::1` más los rangos de Cloudflare); nginx agrega a `X-Forwarded-For` con `$proxy_add_x_forwarded_for`; puerto del motor cerrado al exterior. **Prueba previa al despliegue:** mandá más de `AUTH_RATE_LIMIT_PER_HOUR` peticiones inválidas a `/admin/auth-clients` con un `X-Forwarded-For` falso que cambie en cada llamada y confirmá que terminan en `429` (paso 5 de [4.9](#49-pruebas-de-verificación-del-perímetro)). Una IP indeterminada hace que todas las rutas autenticadas respondan `503`.
@@ -1566,39 +1462,24 @@ Es un **corte directo**: el binario nuevo deja de aceptar las credenciales propi
    ```
 
    Corregí los sistemas cuyo host resuelva a `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, `169.254.0.0/16`, `fe80::/10`, `100.100.100.200`, `fd00:ec2::254`, `224.0.0.0` o superior, `ff00::/8`, formas IPv6 que embeban esas IPv4 (`::ffff:…`, `64:ff9b::/96`, `2002::/16`, IPv4-compatible, `64:ff9b:1::/48`), o **cualquier IP de las interfaces del host**. Si `DELIVERY_ALLOWED_HOSTS` va a tener valor, cada host debe estar en la lista. Los receptores en el mismo host del motor no se admiten.
-6. **Backup** de Mongo y copia de las variables que se van a retirar.
+6. **Backup** de Mongo.
 
-**Preparación (antes del despliegue):**
+**Pasos:**
 
-1. **La plataforma registra cada sistema existente en cuenti-auth** como cliente de tipo *sistema* y entrega su `client_id`. Los sistemas `integrador`, `failsafe` y `failsafe_sesion` (el integrador y el proxy de contingencia) se registran con alcance **`todas`** (todas las empresas), para poder suscribir empresas nuevas de inmediato. Los demás (`general`, `mobile`, `conciliador`, ...) se registran con una lista explícita de empresas (`lista`).
-2. Cada dueño implementa la aserción de cliente y **DPoP**, y **prepara sin activar** el formato nuevo: `X-Autorizacion-Sistema-Interno` (o `Authorization: DPoP`) más `DPoP`, y el `id_empresa` de cada escritura en `/eventos` igual a la empresa de su token (`403` si no). Un sistema que atiende varias empresas necesita un token por empresa.
-3. Armá el manifiesto que vincula cada sistema con su `client_id` ([6.4](#64-vincular-sistemas-existentes-migrateauth-clients)).
-
-**Pasos del corte:**
-
-1. **Clave de administrador legible.** `openssl rand -base64 32`; el slug `SLUG_ADMIN_API_KEY` (por defecto `event-engine-admin-key`) con `{"key":"<clave>"}`.
-2. **Compilar el binario nuevo** (`pnpm build`) y dejarlo en el servidor sin reiniciar todavía. En producción el servidor no es un checkout de git: se compila en local y se sube un tar (ver "Despliegue en el servidor de producción" más abajo).
-3. **Variables.** Definí `CUENTI_AUTH_URL` (`https://cta.cuenti.co/cuenti-auth`), `CUENTI_AUTH_PUBLIC_ORIGIN` (`https://event-engine.cuenti.co`), `CUENTI_BACKEND_KEY` (o `SLUG_CUENTI_BACKEND_KEY`), `CUENTI_AUTH_TIMEOUT_MS` y `TRUSTED_PROXY_IPS`. La lista completa está en el checklist del despliegue en producción (más abajo). Quitá las retiradas ([3.3](#33-variables-retiradas)).
-4. **Vincular los sistemas** (en el host del motor):
-
-   ```bash
-   node dist/scripts/linkAuthClients.script.js <manifiesto.json>
-   # en desarrollo: pnpm migrate:auth-clients <manifiesto.json>
-   ```
-
-   Hacelo antes o justo después del despliegue: un sistema sin vincular recibe `403 Sistema sin registro de entrega` en `/eventos`.
-5. **Desplegar** el binario nuevo: `pm2 restart cuenti-event-engine-new` (solo ese proceso).
-6. **Activar los clientes** de inmediato. Ventana: hasta que cada cliente cambie, sus llamadas viejas fallan (`401` con `motivo` `sin_credencial` para `Authorization: Bearer ...`). Mantenela corta.
+1. **Compilar el binario nuevo** (`pnpm build`) y subirlo al servidor ("Despliegue en el servidor de producción" más abajo).
+2. **Variables.** Revisá que el `.env` tenga las del checklist de producción (más abajo) y quitá las retiradas ([3.3](#33-variables-retiradas)).
+3. **Desplegar:** `pm2 restart cuenti-event-engine-new` (solo ese proceso).
+4. Si se suman sistemas que ya existían en `systems` y no tienen `client_id`, vincularlos con `migrate:auth-clients` ([6.3](#63-vincular-sistemas-existentes-migrateauth-clients)).
 
 **Verificación:**
 
 - Log de arranque completo hasta `[Health] MySQL, RabbitMQ, MongoDB y clave de cifrado listos.`, `[EventConfig] trustedProxies=<n>` y `consumer registered` para cada sistema.
-- `curl -s -i https://engine.example.com/admin/auth-clients -H "Authorization: Bearer $ADMIN_KEY"` → `200` con la lista de `client_id` habilitados (los vinculados).
+- `curl -s -i https://engine.example.com/admin/auth-clients -H "Authorization: Bearer $ADMIN_KEY"` → `200` con la lista de `client_id` habilitados.
 - Pruebas de perímetro de [4.9](#49-pruebas-de-verificación-del-perímetro).
 - Cada dueño: `GET /systems/me` con su token y DPoP → `200`; `GET /eventos` → sus suscripciones.
 - Tras unos minutos: sin crecimiento de `.failed`; líneas `status=sent` para cada sistema activo.
 
-**Vuelta atrás:** ver [9.13](#913-m-restaurar-tras-un-despliegue-fallido).
+**Vuelta atrás:** restaurar el respaldo previo ([9.13](#913-m-restaurar-tras-un-despliegue-fallido)).
 
 #### Despliegue en el servidor de producción
 
@@ -1640,13 +1521,13 @@ El servidor **no es un checkout de git**. El flujo es compilar en local, subir u
    - `curl http://127.0.0.1:3008/health` → `{"status":"ok"}`.
    - `curl https://event-engine.cuenti.co/health` → `{"status":"ok"}`.
    - Logs: `~/.pm2/logs/cuenti-event-engine-new-out.log` y `~/.pm2/logs/cuenti-event-engine-new-error.log`; el arranque debe llegar a `[Health] MySQL, RabbitMQ, MongoDB y clave de cifrado listos.`
-10. **Vincular los sistemas existentes** (solo la primera vez o al sumar sistemas), en el servidor, dentro del directorio de la app:
+10. **Vincular sistemas existentes** (solo si hay sistemas en `systems` sin `client_id`), en el servidor, dentro del directorio de la app:
 
     ```bash
     node dist/scripts/linkAuthClients.script.js <manifiesto.json>
     ```
 
-    `tsx` no está instalado en producción; `pnpm migrate:auth-clients` es la forma de desarrollo. Manifiesto: `[{"name":"<sistema>","client_id":"<client_id exacto>","empresas":"todas"|"lista"}]` (detalle en [6.4](#64-vincular-sistemas-existentes-migrateauth-clients)).
+    `tsx` no está instalado en producción; `pnpm migrate:auth-clients` es la forma de desarrollo. Manifiesto: `[{"name":"<sistema>","client_id":"<client_id exacto>","empresas":"todas"|"lista"}]` (detalle en [6.3](#63-vincular-sistemas-existentes-migrateauth-clients)).
 
 **Vuelta atrás** (dentro de unos minutos del despliegue): restaurá el respaldo y reiniciá solo este proceso:
 
@@ -1664,7 +1545,7 @@ El respaldo no incluye `node_modules`: si el despliegue fallido cambió dependen
 - `LOADER_DELETE_PROCESSED=false` (el motor anterior borra `cola_eventos_erp`) y `LOADER_ERP2_DELETE_PROCESSED=true` (solo este motor lee `cola_eventos_erp2`). Ver [8.11](#811-flujo-is_cache-cola_eventos_erp2).
 - `CUENTI_AUTH_URL=https://cta.cuenti.co/cuenti-auth` y `CUENTI_AUTH_PUBLIC_ORIGIN=https://event-engine.cuenti.co`. El host `auth.cuenti.co` es de sandbox: no usar en producción.
 - `TRUSTED_PROXY_IPS`: `127.0.0.1,::1` más los rangos de `https://www.cloudflare.com/ips-v4` y `/ips-v6` ([4.3](#43-cómo-se-resuelve-la-ip-del-cliente)). Mantenelos al día.
-- **Obsoletas, quitalas si siguen en el `.env`:** `EVENT_CONFIG_TRUST_PROXY_HOPS`, `ADMIN_ALLOWED_IPS`, `ACCESS_TOKEN_GRACE_MS`, `REGISTRATION_KEY_TTL_MS`.
+- **Variables obsoletas:** quitá del `.env` las que figuran en [3.3](#33-variables-retiradas).
 
 ### 9.2 (b) Alta de un dev nuevo
 
@@ -1676,7 +1557,7 @@ El respaldo no incluye `node_modules`: si el despliegue fallido cambió dependen
 6. El dev se registra solo (`POST /systems/register`, con su token de sistema y DPoP).
 7. Verificá en Mongo: `db.systems.findOne({ name: '<nombre>' }, { _id: 0, name: 1, status: 1, 'delivery.url': 1, auth: 1, createdAt: 1 })`.
 
-**Vuelta atrás:** deshabilitar el `client_id` ([5.4](#54-deshabilitar-un-client_id)); si ya se registró y no debía, revocar el sistema ([6.6](#66-estados-del-sistema-revocar-y-reactivar)).
+**Vuelta atrás:** deshabilitar el `client_id` ([5.4](#54-deshabilitar-un-client_id)); si ya se registró y no debía, revocar el sistema ([6.5](#65-estados-del-sistema-revocar-y-reactivar)).
 
 ### 9.3 (c) Habilitar o deshabilitar un client_id
 
@@ -1709,7 +1590,7 @@ Entre el paso 2 y el 3 la clave vieja sigue valiendo en los procesos en marcha. 
 2. En pass-manager, en el slug `SLUG_FIELD_ENCRYPTION`: agregá `key_<N+1>` y cambiá `current` a `"<N+1>"`. **No borres** las anteriores.
 3. Opcional, recomendado: reinicio escalonado de las instancias (`pm2 restart cuenti-event-engine-new`) para que todas cifren con la versión nueva desde ya. Sin reinicio, cada proceso pasa a la versión nueva cuando encuentra un documento cifrado con ella.
 4. Verificá el arranque (`[Health] … clave de cifrado listos.`) y que las entregas siguen (`status=sent`).
-5. Para mover documentos viejos a la versión nueva, cada sistema debe cambiar su entrega (`PATCH /systems/me/delivery` con `token`) o el administrador ejecuta `migrate:systems` con sus tokens. Seguí el avance:
+5. Para mover documentos viejos a la versión nueva, cada sistema debe cambiar su entrega (`PATCH /systems/me/delivery` con `token`). Seguí el avance:
 
    ```javascript
    db.systems.aggregate([{ $group: { _id: '$delivery.token.v', sistemas: { $sum: 1 }, nombres: { $push: '$name' } } }])
@@ -1723,27 +1604,27 @@ Entre el paso 2 y el 3 la clave vieja sigue valiendo en los procesos en marcha. 
 
 **Token de sistema o clave de firma de cuenti-auth:**
 
-1. Identificá el sistema y su `client_id` ([6.7](#67-ver-el-vínculo-de-un-sistema-con-su-client_id)).
+1. Identificá el sistema y su `client_id` ([6.6](#66-ver-el-vínculo-de-un-sistema-con-su-client_id)).
 2. Cortá ya: deshabilitá el `client_id` en el motor (`DELETE /admin/auth-clients/<client_id>`, [5.4](#54-deshabilitar-un-client_id)). Efecto inmediato: `403 Sistema no habilitado en el motor`.
 3. Pedí a la plataforma que revoque la credencial en cuenti-auth y emita una nueva con otra clave. El motor no emite ni revoca tokens: sin ese paso, el token filtrado seguiría siendo válido ante cuenti-auth.
 4. Cuando el dueño tenga la credencial nueva, volvé a habilitar el `client_id` (`PUT`).
 5. Revisá qué hizo el sistema: en Mongo, suscripciones con `updated_at` reciente; en `audit_log`, cambios de habilitación; en nginx, las IP que usaron esas llamadas (el motor no registra tokens).
 6. Si las suscripciones fueron alteradas, restauralas (desde backup o con el dueño).
 
-**Token de entrega** (el que el motor envía al receptor): el dueño lo rota con `PATCH /systems/me/delivery` enviando `token`, siguiendo "Rotación de token sin corte" del contrato (su receptor acepta ambos durante la transición). Si el dueño no puede, usá `migrate:systems` con el token nuevo y `status` explícito.
+**Token de entrega** (el que el motor envía al receptor): el dueño lo rota con `PATCH /systems/me/delivery` enviando `token`, siguiendo "Rotación de token sin corte" del contrato (su receptor acepta ambos durante la transición). Si el dueño no puede, el administrador no tiene herramienta para cifrar un token nuevo: tiene que hacerlo el dueño.
 
 **Verificación:** el `client_id` deshabilitado recibe `403`; tras habilitarlo con la credencial nueva, `GET /systems/me` da `200`.
 
 ### 9.7 (g) Sistema comprometido o abusivo
 
 1. **Deshabilitá** su `client_id` ([5.4](#54-deshabilitar-un-client_id)): `403 Sistema no habilitado en el motor` inmediato en sus rutas.
-2. **Revocá** el sistema ([6.6](#66-estados-del-sistema-revocar-y-reactivar)) para que sus entregas se omitan.
+2. **Revocá** el sistema ([6.5](#65-estados-del-sistema-revocar-y-reactivar)) para que sus entregas se omitan.
 3. **Pedí a la plataforma** que revoque su credencial en cuenti-auth.
 4. **Desactivá** sus suscripciones para que el router deje de generarle jobs (exportalas antes).
 5. **Revisá su URL de entrega** (`delivery.url`): si apunta a algo interno sospechoso, documentalo.
 6. **Revisá el abuso** de `register` desde su IP en el access log de nginx (`POST /systems/register` con `422` repetidos = sondeo de red interna).
 7. Esperá a que su cola de entrega se drene (los jobs terminan `skipped`).
-8. Mantené el documento revocado como lápida ([6.10](#610-eliminar-un-sistema)).
+8. Mantené el documento revocado como lápida ([6.9](#69-eliminar-un-sistema)).
 
 **Verificación:** `GET /systems/me` con cualquier token suyo → `403`; su cola de entrega en 0; ningún `status=sent` nuevo para ese sistema.
 
@@ -1818,7 +1699,7 @@ Pasos: restablecé el broker; verificá `[RabbitMQ] Conexión establecida` y que
 | `<Q>` | Router detenido (`RUN_CONSUMER=false`, motor caído) o lento (`MAX_WORKERS`). | Revisá el proceso; subí `MAX_WORKERS` si Mongo y RabbitMQ lo soportan. |
 | `<Q>.retry` / `<Q>.failed` | Mongo con errores o lotes inválidos. | Log `[Consumer] Fallos en batch:`; [9.10](#910-j-mongo-caído). |
 | `<Q>.delivery.<s>` con consumers | Receptor lento o caído. | [9.12](#912-l-receptor-de-un-sistema-caído). |
-| `<Q>.delivery.<s>` **sin** consumers | Sistema inexistente en `systems` (borrado) o motor caído. | [6.10](#610-eliminar-un-sistema). |
+| `<Q>.delivery.<s>` **sin** consumers | Sistema inexistente en `systems` (borrado) o motor caído. | [6.9](#69-eliminar-un-sistema). |
 | `<Q>.delivery.<s>.failed` | Errores permanentes o reintentos agotados. | `x-last-error`; [8.6](#86-reproceso-de-las-colas-failed). |
 
 ### 9.12 (l) Receptor de un sistema caído
@@ -1844,19 +1725,7 @@ Casos especiales:
 
 ### 9.13 (m) Restaurar tras un despliegue fallido
 
-**Servidor de producción (EC2):** el rollback habitual es restaurar el respaldo que se hizo antes del despliegue (`tar xzf /home/ubuntu/backups/cuenti-event-engine-new-<marca>.tgz -C /home/ubuntu/apps` y `pm2 restart cuenti-event-engine-new`); ver "Despliegue en el servidor de producción" en [9.1](#91-a-puesta-en-producción-y-corte-de-la-autenticación-a-cuenti-auth). Los pasos siguientes aplican a un retroceso a la versión anterior **con autenticación propia**.
-
-**Rollback a la versión anterior (antes del corte de cuenti-auth):**
-
-1. Si el binario nuevo llegó a procesar: poné `RUN_LOADER=false`, reiniciá, y dejá que drene `<Q>`, las colas de entrega y las `.retry` hasta 0. Pará.
-2. Desplegá el binario anterior.
-3. **Restaurá** en su entorno las variables retiradas que usaba: `REGISTRATION_KEY_TTL_MS`, `ACCESS_TOKEN_GRACE_MS`, `EVENT_CONFIG_TRUST_PROXY_HOPS` (y, si volvés a una versión aún anterior, `EVENT_CONFIG_ALLOWED_IPS`, `EVENT_CONFIG_BLOCKED_IPS`, `FAILSAFE_API_KEY`, `FAILSAFE_SESION_API_KEY`; y, antes de la fase 1, las de las herramientas fijas: `MOBILE_WEBHOOK_URL`, las `*_SECRET`, `SLUG_J4PRO_BASES`, etc.).
-4. Los clientes ya pasados a cuenti-auth vuelven a sus llamadas anteriores.
-5. Arrancá y verificá.
-
-Qué queda inerte en Mongo (no molesta a la versión anterior): `auth_clients`, `audit_log` y el campo `systems.auth`. Las colecciones `system_tokens` y `registration_keys` y el campo `passwordHash` no se tocaron, así que la versión anterior vuelve a funcionar como estaba. Advertencia: `migrate:auth-clients` cambia `auth` y `updatedAt` de los sistemas existentes, y los sistemas registrados con la versión nueva no tienen contraseña ni tokens: tras un rollback esos sistemas no pueden obtener credenciales de la versión anterior.
-
-Limitaciones: los jobs `version: 2` que estén en `.failed` no los procesa un binario anterior a la fase 1 (no hay conversión inversa); guardalos para reenviarlos con el binario nuevo o tratalos a mano.
+Rollback: restaurar el respaldo que se hizo antes del despliegue (`tar xzf /home/ubuntu/backups/cuenti-event-engine-new-<marca>.tgz -C /home/ubuntu/apps` y `pm2 restart cuenti-event-engine-new`); ver "Despliegue en el servidor de producción" en [9.1](#91-a-despliegue-en-producción). El respaldo no incluye `node_modules`: si el despliegue cambió dependencias, reinstalalas con `pnpm install --prod`. Los datos de Mongo no se tocan al desplegar.
 
 **Despliegue que no arranca (sin rollback):** leé el primer error del log de arranque y buscá la fila en [8.1](#81-arranque) o en [11](#11-troubleshooting). Lo más común: entorno inválido (incluidas `CUENTI_AUTH_URL` y `CUENTI_AUTH_PUBLIC_ORIGIN` con `NODE_ENV=production`), llavero mal formado, permiso del token técnico.
 
@@ -1871,8 +1740,7 @@ Limitaciones: los jobs `version: 2` que estén en `.failed` no los procesa un bi
 
 - El usuario de Mongo necesita permiso para crear índices (por ejemplo, el rol `readWrite` sobre la base).
 - No hay migración de documentos al desplegar: `systems` se amplía con `auth` solo al vincular un sistema (`migrate:auth-clients`) o al registrarse.
-- Jobs `version: 1` en `.failed` de versiones anteriores: `migrate:delivery-jobs` ([7.4](#74-migratedelivery-jobs)).
-- Suscripciones activas huérfanas: consulta de [6.11](#611-consultas-mongosh-útiles); deben ser `[]`.
+- Suscripciones activas huérfanas: consulta de [6.10](#610-consultas-mongosh-útiles); deben ser `[]`.
 
 ---
 
@@ -1924,7 +1792,6 @@ Limitaciones: los jobs `version: 2` que estén en `.failed` no los procesa un bi
 | Lockout del admin | IP compartida o resolución de IP errónea. | Aceptado; [9.8](#98-h-lockout-del-administrador-por-rate-limit). |
 | Enumeración de nombres | `409` en `register` revela nombres ocupados. | Aceptado por diseño. |
 | Límite de `/admin` por proceso | N instancias multiplican el límite; un reinicio lo vacía. | Aceptado. |
-| `migrate:systems` sin guarda | Carga URLs sin pasar por la guarda (solo ping). | Operacional: revisar antes. |
 
 ### 10.4 Datos sensibles y dónde viven
 
@@ -2029,32 +1896,29 @@ flowchart TD
 | 21 | Cualquier ruta autenticada → `403 Sistema no habilitado en el motor`. | El `client_id` no está en `auth_clients` o está deshabilitado. | `db.auth_clients.findOne({ clientId: "<id>" })`; `audit_log`. | `PUT /admin/auth-clients/<client_id>` ([5.3](#53-habilitar-un-client_id-put-adminauth-clientsclient_id)). |
 | 22 | El límite de `/admin` se agota para todos desde la IP `127.0.0.1` o `::1`. | nginx no agrega la IP de origen a `X-Forwarded-For` (o la sobrescribe con `$remote_addr` detrás de Cloudflare), o `TRUSTED_PROXY_IPS` no incluye a Cloudflare o a nginx y todos llegan con la IP del proxy. | Config de nginx. | `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` y `TRUSTED_PROXY_IPS=127.0.0.1,::1` más los rangos de Cloudflare. |
 | 23 | Todas las rutas autenticadas → `503 Autenticación no disponible`, o todos los devs reciben `429` a la vez con la **misma** IP resuelta (la del proxy). | `TRUSTED_PROXY_IPS` vacía con nginx en otro host (IP del proxy para todos), o `X-Forwarded-For` vacío o inválido (IP indeterminada), o cuenti-auth caído, o llave de backend rechazada. | Log `[EventConfig] trustedProxies=<n>` y `cuentiAuth: autenticación no disponible (<motivo>)`; topología. | Agregá las IP o rangos CIDR de los proxies a `TRUSTED_PROXY_IPS` ([4.3](#43-cómo-se-resuelve-la-ip-del-cliente)); revisá la llave de backend ([5.1](#51-cómo-se-autentica-una-llamada-de-un-sistema)). |
-| 24 | `register` → `422` con `motivo: "La URL de entrega no está permitida"`. | Host loopback (`localhost`), IP del propio host, link-local, metadata, IPv4 embebida, URL con usuario/contraseña, o fuera de `DELIVERY_ALLOWED_HOSTS`. | `getent ahosts <host>` en el host del motor. | El dev usa una URL alcanzable y permitida ([9.1](#91-a-puesta-en-producción-y-corte-de-la-autenticación-a-cuenti-auth), prerrequisito 5). |
+| 24 | `register` → `422` con `motivo: "La URL de entrega no está permitida"`. | Host loopback (`localhost`), IP del propio host, link-local, metadata, IPv4 embebida, URL con usuario/contraseña, o fuera de `DELIVERY_ALLOWED_HOSTS`. | `getent ahosts <host>` en el host del motor. | El dev usa una URL alcanzable y permitida ([9.1](#91-a-despliegue-en-producción), prerrequisito 5). |
 | 25 | `register` → `503 No se pudo resolver el host de entrega, reintente más tarde`. | DNS: host inexistente (por ejemplo, la URL de ejemplo `https://tu-sistema.example/hook` copiada tal cual) o DNS caído. | `getent ahosts <host>`. | URL real o arreglar DNS. |
 | 26 | `register` → `422` con `motivo: "https://… responded 401"`. | El receptor rechaza el ping (token de entrega distinto del que espera). | Log del receptor. | Alinear el token en el receptor. |
 | 27 | `register` → `422` con `motivo: "Request to https://… failed (AbortError)"`. | El receptor no respondió en `WEBHOOK_REQUEST_TIMEOUT_MS`. | `curl` desde el host del motor. | Firewall o receptor lento. |
 | 28 | `register` → `422` con `motivo: "Request to … failed (TypeError)"`. | Conexión rechazada, TLS inválido o red (errores de `fetch`). | `curl -v` desde el host del motor. | Certificado válido, puerto abierto. |
-| 29 | `register` → `409 El nombre ya está en uso` o `409 Este sistema ya tiene registro de entrega`. | Nombre ocupado (incluidos los sistemas de la fase 1), o el `client_id` ya tiene sistema. | `db.systems.findOne({ name })`; `db.systems.findOne({ "auth.id": "<client_id>" })`. | Otro nombre, o usar el sistema existente. |
+| 29 | `register` → `409 El nombre ya está en uso` o `409 Este sistema ya tiene registro de entrega`. | Nombre ocupado (incluidos los sistemas preexistentes), o el `client_id` ya tiene sistema. | `db.systems.findOne({ name })`; `db.systems.findOne({ "auth.id": "<client_id>" })`. | Otro nombre, o usar el sistema existente. |
 | 30 | `/systems` o `/eventos` → `429 Demasiadas solicitudes` con `Retry-After`. | cuenti-auth limitó al cliente. | Cabecera `Retry-After`. | El dev espera esos segundos; el límite no es del motor. |
-| 31 | Tras el corte, clientes reciben `401 Token inválido` en `/eventos` (`motivo` `sin_credencial`). | Siguen con el formato viejo (`Authorization: Bearer ...`). | Access log. | Activar el cambio de cliente ([9.1](#91-a-puesta-en-producción-y-corte-de-la-autenticación-a-cuenti-auth), paso 6). |
-| 32 | `/eventos` → `400 Configuración de suscripción inválida` tras el corte. | El body sigue llevando `system` (o un campo desconocido). | `errors` en la respuesta. | Quitar `system` del body. |
-| 33 | `/systems/me*` o `/eventos` → `403 Sistema revocado`. | `status: "revoked"`. | `db.systems.findOne({ name }, { status: 1 })`. | Reactivar si corresponde ([6.6](#66-estados-del-sistema-revocar-y-reactivar)). |
-| 34 | `/eventos` o `/systems/me*` → `403 Sistema sin registro de entrega`. | El `client_id` no tiene sistema: el dev no llamó a `register`, o un sistema existente no se vinculó. | `db.systems.findOne({ "auth.id": "<client_id>" })`. | El dev llama a `register`, o `migrate:auth-clients` ([6.4](#64-vincular-sistemas-existentes-migrateauth-clients)). |
-| 35 | `POST /eventos` o `PATCH /eventos/estado` → `403 La empresa no corresponde al token`. | `id_empresa` distinto de la empresa del token. | El body y la empresa del token. | El dev usa el token de esa empresa. |
-| 36 | Rutas autenticadas → `503 Autenticación no disponible`. | cuenti-auth caído o con timeout (`CUENTI_AUTH_TIMEOUT_MS`), llave de backend rechazada (`403 backend_no_autorizado`), respuesta mal formada, IP indeterminada o Mongo. | Log `cuentiAuth: autenticación no disponible (<motivo>)`. | Según el motivo: [5.1](#51-cómo-se-autentica-una-llamada-de-un-sistema), [4.3](#43-cómo-se-resuelve-la-ip-del-cliente), [9.10](#910-j-mongo-caído). |
-| 37 | Primera activación en `/eventos` → `503 No se pudo confirmar la configuración; puede reintentar la solicitud`. | Productor no configurado (`Event producer activation service is not configured` en el log), caído o sin `{ "type": 1 }`; o Mongo. | Log `[EventConfig] company=… event=… system=…`. | Configurar `EVENT_PRODUCER_*`; reintentar. |
-| 38 | Jobs en `.failed` con `x-last-error: https://… apunta a una dirección no permitida`. | La URL resuelve a una IP prohibida o del host. | `getent ahosts`. | Corregir URL o DNS y reprocesar. |
-| 39 | Jobs en `.failed` con `responded 404` (u otro `4xx` permanente o `3xx`). | URL incorrecta o redirección. | `curl -i` a la URL. | El dev corrige la URL; reprocesar. |
-| 40 | Log `status=skipped:system_revoked` para un sistema que debería recibir. | Estuvo revocado. | `updatedAt` del sistema. | Reactivar; los eventos de ese período no se recuperan. |
-| 41 | `<Q>.delivery.<s>` crece con `consumers = 0`. | El sistema no existe en `systems` (borrado) o el motor no corre el consumer. | `db.systems.findOne({ name: '<s>' })`. | [6.10](#610-eliminar-un-sistema). |
-| 42 | Un sistema recién registrado tarda en recibir. | Su consumer se registra en el siguiente refresco (`SYSTEMS_REFRESH_MS`, 30 s); los jobs esperan en su cola. | Log `consumer registered queue=…`. | Nada. |
-| 43 | Entregas fallan con `Llave desconocida para la version <v>`. | Llavero sin esa versión. | Payload del slug. | Restaurar la llave ([2.7](#27-qué-pasa-si-se-pierde-cada-secreto)). |
-| 44 | `413 Body demasiado grande`. | Body > 100 KB. | — | Reducir el body. |
-| 45 | `pnpm start` falla en el host de producción. | `prestart` ejecuta `pnpm build` y no hay `typescript` (instalación `--prod`). | Salida de `pnpm start`. | `pnpm start:prod` o pm2 con `node dist/index.js`. |
-| 46 | Un script `migrate:*` termina con `Invalid environment variables`. | Ejecutado fuera del proyecto (sin `.env`) o `.env` incompleto. | `pwd`. | `cd` al proyecto. |
-| 47 | `migrate:systems` → `Ping failed for: …`. | Algún receptor no respondió `2xx`. | El origen y código en el mensaje. | Arreglar o `--skip-ping` (con cuidado). |
-| 48 | `migrate:auth-clients` → `Manifest rejected, nothing written` y sale con `1`. | Manifiesto inválido, sistema inexistente o `client_id` ya vinculado. | La lista de errores. | Corregir el manifiesto ([6.4](#64-vincular-sistemas-existentes-migrateauth-clients)). |
-| 49 | Log `Delivery job routed to the wrong queue: expected=<a> received=<b>`. | Reproceso manual en la cola de otro sistema. | La cola de origen. | Republicar en `<Q>.delivery.<b>`. |
+| 31 | `/systems/me*` o `/eventos` → `403 Sistema revocado`. | `status: "revoked"`. | `db.systems.findOne({ name }, { status: 1 })`. | Reactivar si corresponde ([6.5](#65-estados-del-sistema-revocar-y-reactivar)). |
+| 32 | `/eventos` o `/systems/me*` → `403 Sistema sin registro de entrega`. | El `client_id` no tiene sistema: el dev no llamó a `register`, o un sistema existente no se vinculó. | `db.systems.findOne({ "auth.id": "<client_id>" })`. | El dev llama a `register`, o `migrate:auth-clients` ([6.3](#63-vincular-sistemas-existentes-migrateauth-clients)). |
+| 33 | `POST /eventos` o `PATCH /eventos/estado` → `403 La empresa no corresponde al token`. | `id_empresa` distinto de la empresa del token. | El body y la empresa del token. | El dev usa el token de esa empresa. |
+| 34 | Rutas autenticadas → `503 Autenticación no disponible`. | cuenti-auth caído o con timeout (`CUENTI_AUTH_TIMEOUT_MS`), llave de backend rechazada (`403 backend_no_autorizado`), respuesta mal formada, IP indeterminada o Mongo. | Log `cuentiAuth: autenticación no disponible (<motivo>)`. | Según el motivo: [5.1](#51-cómo-se-autentica-una-llamada-de-un-sistema), [4.3](#43-cómo-se-resuelve-la-ip-del-cliente), [9.10](#910-j-mongo-caído). |
+| 35 | Primera activación en `/eventos` → `503 No se pudo confirmar la configuración; puede reintentar la solicitud`. | Productor no configurado (`Event producer activation service is not configured` en el log), caído o sin `{ "type": 1 }`; o Mongo. | Log `[EventConfig] company=… event=… system=…`. | Configurar `EVENT_PRODUCER_*`; reintentar. |
+| 36 | Jobs en `.failed` con `x-last-error: https://… apunta a una dirección no permitida`. | La URL resuelve a una IP prohibida o del host. | `getent ahosts`. | Corregir URL o DNS y reprocesar. |
+| 37 | Jobs en `.failed` con `responded 404` (u otro `4xx` permanente o `3xx`). | URL incorrecta o redirección. | `curl -i` a la URL. | El dev corrige la URL; reprocesar. |
+| 38 | Log `status=skipped:system_revoked` para un sistema que debería recibir. | Estuvo revocado. | `updatedAt` del sistema. | Reactivar; los eventos de ese período no se recuperan. |
+| 39 | `<Q>.delivery.<s>` crece con `consumers = 0`. | El sistema no existe en `systems` (borrado) o el motor no corre el consumer. | `db.systems.findOne({ name: '<s>' })`. | [6.9](#69-eliminar-un-sistema). |
+| 40 | Un sistema recién registrado tarda en recibir. | Su consumer se registra en el siguiente refresco (`SYSTEMS_REFRESH_MS`, 30 s); los jobs esperan en su cola. | Log `consumer registered queue=…`. | Nada. |
+| 41 | Entregas fallan con `Llave desconocida para la version <v>`. | Llavero sin esa versión. | Payload del slug. | Restaurar la llave ([2.7](#27-qué-pasa-si-se-pierde-cada-secreto)). |
+| 42 | `413 Body demasiado grande`. | Body > 100 KB. | — | Reducir el body. |
+| 43 | `pnpm start` falla en el host de producción. | `prestart` ejecuta `pnpm build` y no hay `typescript` (instalación `--prod`). | Salida de `pnpm start`. | `pnpm start:prod` o pm2 con `node dist/index.js`. |
+| 44 | `migrate:auth-clients` termina con `Invalid environment variables`. | Ejecutado fuera del proyecto (sin `.env`) o `.env` incompleto. | `pwd`. | `cd` al proyecto. |
+| 45 | `migrate:auth-clients` → `Manifest rejected, nothing written` y sale con `1`. | Manifiesto inválido, sistema inexistente o `client_id` ya vinculado. | La lista de errores. | Corregir el manifiesto ([6.3](#63-vincular-sistemas-existentes-migrateauth-clients)). |
+| 46 | Log `Delivery job routed to the wrong queue: expected=<a> received=<b>`. | Reproceso manual en la cola de otro sistema. | La cola de origen. | Republicar en `<Q>.delivery.<b>`. |
 
 ---
 
@@ -2184,7 +2048,7 @@ flowchart TD
 
 **Mensual**
 
-- [ ] `client_id` habilitados sin sistema registrado o sin uso: revisar y deshabilitar ([6.11](#611-consultas-mongosh-útiles)).
+- [ ] `client_id` habilitados sin sistema registrado o sin uso: revisar y deshabilitar ([6.10](#610-consultas-mongosh-útiles)).
 - [ ] Sistemas sin uso o revocados: revisar.
 - [ ] Profundidad de todas las `.failed`; reprocesar o documentar.
 - [ ] Tamaño de `event_deliveries` (crece sin TTL).
