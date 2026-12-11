@@ -2,6 +2,8 @@
 
 > Para el equipo que construye un sistema (un backend) que quiere recibir eventos del ERP desde el motor de eventos de Cuenti.
 > Actualizado: 2026-12-11.
+>
+> **¿Usas un asistente de IA?** Con Claude Code instala la skill [`skills/integrar-motor-eventos`](skills/README.md); con otro asistente pega el [prompt de integración](prompt-integracion.md). Te guía por estos mismos pasos y escribe el código en tu proyecto.
 
 El motor no emite credenciales propias. Tu sistema se identifica con **cuenti-auth**: un token de *sistema interno* más una prueba **DPoP** en cada petición. Para usar el motor hacen falta dos permisos independientes:
 
@@ -58,7 +60,7 @@ Sobre las empresas:
 - **"todas"** es un permiso fuerte. Es solo para integradores o proxies que suscriben empresas nuevas sin aviso previo. Con "todas", cuenti-auth emite token para cualquier `id_empresa`, incluidas las empresas creadas después del alta.
 - Si después necesitas una empresa que no está en tu lista, pídela a plataforma. Hasta que la agreguen, `/token` responde `403 empresa`.
 
-Plataforma te devuelve el `client_id` confirmado, que puede traer un sufijo si el nombre ya existía, y un **código de enrolamiento de un solo uso**. Guarda el `client_id` exactamente como te llega: es el que usa todo lo demás.
+Plataforma genera en la consola de cuenti-auth un **código de enrolamiento de un solo uso que vence a los 15 minutos**. Ten listo el paso 2 antes de pedirlo. El `client_id` final te lo devuelve el propio enrolamiento.
 
 ## 2. Generar la llave y enrolarla
 
@@ -71,7 +73,21 @@ openssl ecparam -name prime256v1 -genkey -noout \
 chmod 600 /ruta/segura/cuenti-auth/sistema.pem
 ```
 
-Con el código de un solo uso registras tu llave pública en cuenti-auth (`POST https://cta.cuenti.co/cuenti-auth/enroll`). Sigue las instrucciones que llegan con el código. Si pierdes la llave, avisa de inmediato a plataforma para que revoque el sistema.
+Con el código registras tu llave pública en cuenti-auth:
+
+```http
+POST https://cta.cuenti.co/cuenti-auth/enroll
+Content-Type: application/json
+
+{ "codigo": "<código>", "jwk": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" },
+  "nombre": "<nombre del sistema>", "datos_equipo": { "host": "<hostname>", "plataforma": "linux" } }
+```
+
+- **`201 { "client_id", "tipo": "sistema", "empresas", "id_empresa" }`**: quedaste enrolado. Guarda el `client_id` **exacto**: es el que usa todo lo demás.
+- **Cualquier otra respuesta**: borra la llave recién creada, revisa el código (un solo uso, 15 minutos) y pide uno nuevo.
+- Después plataforma pulsa «Editar» en la consola y fija tus empresas, IPs y usuario técnico. Revisa con ellos que no quede con «todas» si no lo necesitas.
+
+La función `enrolar` de [`skills/integrar-motor-eventos/referencia/cuenti-auth.ts`](skills/integrar-motor-eventos/referencia/cuenti-auth.ts) hace la llave y el enrolamiento en un paso. Si pierdes la llave, avisa de inmediato a plataforma para que suspenda el sistema.
 
 ## 3. Pedir la habilitación en el motor
 
@@ -82,16 +98,16 @@ Envía al administrador del motor:
 ```text
 Asunto: Habilitar client_id en el motor de eventos
 
-client_id (exacto): <el que te dio plataforma>
+client_id (exacto): <el que devolvió el enrolamiento>
 Empresas en cuenti-auth: todas | lista
 Nombre del sistema en el motor (name): <^[a-z0-9_-]{3,50}$, por ej. nomina>
 ¿Flujo is_cache?: no | sí (ver más abajo)
 URL de entrega (solo el origen, por ej. https://nomina.cuenti.co): <...>
 ```
 
-El administrador ejecuta `PUT /admin/auth-clients/<client_id>` con `{ "empresas": "todas" | "lista" }`, y queda auditado. No hace falta desplegar ni reiniciar nada.
+El administrador lo autoriza en el panel del motor (`https://event-engine.cuenti.co/panel`, «Sistemas autorizados»), y queda auditado. No hace falta desplegar ni reiniciar nada.
 
-> **¿Tu sistema ya estaba registrado en el motor con el mecanismo anterior?** No te registres de nuevo. Pásale al administrador tu `name` actual y tu `client_id`: él los enlaza con `migrate:auth-clients` y conservas tu nombre, tus colas y tus suscripciones. Las credenciales anteriores (`cev_…`, la llave `rk_…` y la contraseña) ya no funcionan.
+> **¿Tu sistema ya estaba registrado en el motor con el mecanismo anterior?** No te registres de nuevo. Pásale al administrador tu `name` actual y tu `client_id`: él los enlaza en el panel («Enlazar sistema») y conservas tu nombre, tus colas y tus suscripciones. Las credenciales anteriores (`cev_…`, la llave `rk_…` y la contraseña) ya no funcionan.
 
 ## 4. Obtener tokens en tu sistema
 

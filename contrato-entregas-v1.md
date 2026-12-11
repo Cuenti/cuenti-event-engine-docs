@@ -143,7 +143,7 @@ equipo del motor), y `https://tu-sistema.example/hook` es tu receptor.
 
 1. La plataforma registra tu sistema en cuenti-auth como cliente de tipo *sistema* y te da su `client_id`.
    (Guía paso a paso para equipos nuevos: [solicitar-integracion.md](solicitar-integracion.md).)
-2. El administrador del motor habilita ese `client_id` con `PUT /admin/auth-clients/<client_id>`. Sin este paso, todas tus llamadas dan `403 Sistema no habilitado en el motor`.
+2. El administrador del motor habilita ese `client_id` en el panel del motor (`https://event-engine.cuenti.co/panel`). Sin este paso, todas tus llamadas dan `403 Sistema no habilitado en el motor`.
 3. Tu sistema llama a `POST /systems/register` con su propio token (paso 3).
 
 Para cortar a un sistema, el administrador deshabilita su `client_id`: sus llamadas dan `403` de inmediato.

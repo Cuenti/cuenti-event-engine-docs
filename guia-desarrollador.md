@@ -65,7 +65,7 @@ Los mensajes de error se citan **textualmente**, tal como los devuelve el motor 
 ### El recorrido completo en 10 líneas
 
 1. La plataforma registra tu sistema en **cuenti-auth** (tipo *sistema*) y te da su `client_id`.
-2. El administrador del motor habilita ese `client_id` con `PUT /admin/auth-clients/<client_id>`.
+2. El administrador del motor habilita ese `client_id` en el panel del motor (`https://event-engine.cuenti.co/panel`).
 3. Levantá un receptor HTTP(S) que responda `2xx` a un `POST`.
 4. Pedí tu **token de sistema** a cuenti-auth y firmá una **prueba DPoP** por cada petición al motor.
 5. Registrá tu sistema con `POST /systems/register` (`name` y `delivery`: URL y token de entrega; `is_cache` solo si el administrador te indicó el flujo de caché).
@@ -117,7 +117,7 @@ Son dos secretos distintos que viajan en sentidos opuestos. No los confundas:
 
 ```mermaid
 flowchart TD
-    A["Plataforma: alta en cuenti-auth y client_id"] --> A2["Administrador: PUT /admin/auth-clients/client_id"]
+    A["Plataforma: alta en cuenti-auth y client_id"] --> A2["Administrador: autoriza el client_id en el panel"]
     A2 --> B["Levantar tu receptor HTTP(S)"]
     B --> C["POST /systems/register con token de sistema y DPoP"]
     C --> D{"Ping a tu receptor responde 2xx?"}
@@ -167,7 +167,7 @@ Consecuencias prácticas:
 Para usar el API necesitás dos cosas que no controlás vos:
 
 1. **Alta en cuenti-auth.** La plataforma registra tu sistema como cliente de tipo *sistema* y te da su `client_id`. Tu código pide el token a cuenti-auth con una aserción de cliente firmada (ES256) y firma una prueba DPoP por cada petición. El detalle está en la documentación pública: <https://cuenti.github.io/cuenti-auth-docs/>.
-2. **Habilitación en el motor.** Escribile al administrador del motor y pasale tu `client_id`. Él lo habilita con `PUT /admin/auth-clients/<client_id>`. Sin esto, todas tus llamadas responden `403` `Sistema no habilitado en el motor`.
+2. **Habilitación en el motor.** Escribile al administrador del motor y pasale tu `client_id`. Él lo habilita en el panel del motor (o con `PUT /admin/auth-clients/<client_id>`). Sin esto, todas tus llamadas responden `403` `Sistema no habilitado en el motor`.
 
 Los pasos para pedir el alta y qué implementar están en [solicitar-integracion.md](solicitar-integracion.md).
 
@@ -1385,7 +1385,7 @@ Detalles del ejemplo:
 
 1. [ ] Pedí al administrador la URL base del motor (configurala como variable, no la fijes en el código).
 2. [ ] Pedí a la plataforma el alta de tu sistema en cuenti-auth y guardá tu `client_id` y tu clave de firma en un gestor de secretos.
-3. [ ] Pasale tu `client_id` al administrador y pedile que lo habilite (`PUT /admin/auth-clients/<client_id>`).
+3. [ ] Pasale tu `client_id` al administrador y pedile que lo habilite en el panel del motor.
 4. [ ] Confirmá con el administrador si hay lista de hosts permitidos para las URL de entrega y qué tipos de evento emite el origen.
 5. [ ] Implementá en tu código el token de sistema y la prueba DPoP por petición ([documentación de cuenti-auth](https://cuenti.github.io/cuenti-auth-docs/)).
 6. [ ] Generá un token de entrega aleatorio y largo (por ejemplo 32 bytes en base64url), sin la palabra `Bearer`, y guardalo en tu gestor de secretos.
